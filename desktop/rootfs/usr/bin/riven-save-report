@@ -49,7 +49,16 @@ done
 } > "$T/quick-$stamp.txt" 2>&1
 
 # Copy onto the stick (mounted read-only while RIVEN runs from it: open it for writing just for this).
-sudo -n mount -o remount,rw "$M" 2>/dev/null || { say "Could not save the report" "The USB stick is read-only."; rm -rf "$T"; exit 1; }
+# A stick written in DD mode (balenaEtcher, Rufus "DD image", dd) is read-only ISO 9660: keep the report in
+# the home folder instead so it can be copied to a second USB drive (it is lost at shutdown otherwise).
+if ! sudo -n mount -o remount,rw "$M" 2>/dev/null; then
+  H="${HOME:-/home/riven}/riven-reports"
+  mkdir -p "$H" && cp -r "$T"/. "$H/" 2>/dev/null; ok=$?
+  rm -rf "$T"
+  if [ $ok -eq 0 ]; then say "The USB stick is read-only" "Report kept in your Home folder (riven-reports). Copy it to another USB drive before shutting down."
+  else say "Could not save the report" "The USB stick is read-only."; fi
+  exit $ok
+fi
 sudo -n mkdir -p "$M/riven-reports" && sudo -n cp -r "$T"/. "$M/riven-reports/" 2>/dev/null
 ok=$?
 sync

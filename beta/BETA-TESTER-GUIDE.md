@@ -39,45 +39,60 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
 
 ---
 
-## 1. Make the RIVEN USB stick (on Windows)
+## 1. Download, check and write the RIVEN USB stick (on Windows)
 
-<!-- TODO (Len): replace the file name and link once the beta is hosted. -->
-1. Download **`riven-1.0.0-public-beta1-usb.zip`** from **TODO-download-link** and its checksum
-   (`.sha256`) file.
-2. *(Recommended)* Check the download isn't damaged. Open **PowerShell** (Start menu, type
-   "PowerShell") and run, adjusting the path:
+> **Just want a quick look first?** Run the ISO in a virtual machine instead of a USB stick: see
+> [docs/TESTING-VIRTUALBOX.md](../docs/TESTING-VIRTUALBOX.md). Nothing on your PC changes. Real-PC
+> tests (Wi-Fi, graphics, sound, sleep) are the most valuable, though.
 
-   ```powershell
-   Get-FileHash "$env:USERPROFILE\Downloads\riven-1.0.0-public-beta1-usb.zip" -Algorithm SHA256
-   ```
+**Download** (Public Beta 1 · Repair 8, about 3.6 GB in total) from the
+[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8):
 
-   The long code it prints must match the one in the `.sha256` file exactly. If not, download again.
-3. Plug in the USB stick. **Everything on it will be erased.**
-4. Open **File Explorer**, right-click the stick → **Format…**
-   - **File system: FAT32** (not exFAT, not NTFS)
-   - **Volume label: `RIVEN`**
-   - Tick **Quick Format** → **Start**.
+1. Save **`riven-repair8.iso.001`**, **`riven-repair8.iso.002`** and **`SHA256SUMS.txt`** into one folder,
+   for example `Downloads`. Neither part starts a PC on its own.
+2. Join the two parts into the ISO. Either:
+   - use the **Join and verify** button on the [website](https://lenzebest-max.github.io/riven-linux/#beta)
+     (Chrome or Edge; it builds and checks the ISO on your PC), or
+   - open **Command Prompt** in that folder (type `cmd` in File Explorer's address bar) and run
 
-   *Stick bigger than 32 GB?* Windows won't offer FAT32. Use **Rufus** (<https://rufus.ie>, the
-   portable version needs no install): Device = your stick, Boot selection = **Non bootable**,
-   File system = **FAT32** ("Large FAT32"), Volume label = `RIVEN`, then **START**.
-5. Open the ZIP (double-click it) → select everything inside → **Extract all** onto the stick, so
-   that folders like `live`, `boot` and `EFI` sit directly on the stick (not inside another folder).
-6. Wait until copying has finished completely, then **eject** the stick (right-click → Eject).
+     ```bat
+     copy /b riven-repair8.iso.001+riven-repair8.iso.002 riven-1.0.0-public-beta1+repair8-x86_64.iso
+     certutil -hashfile riven-1.0.0-public-beta1+repair8-x86_64.iso SHA256
+     ```
 
-The stick stays readable in Windows. That's on purpose: RIVEN saves its problem reports onto it.
+3. The ISO must be **3,566,229,504 bytes** and the code `certutil` prints must be
+   `6acc1d1bae13f50c49b7385830b2e6f0e284fb1159fcbb32d414497553c71209`. If it differs, download the parts again.
+   Full instructions for Linux and macOS: [RELEASE.md](../RELEASE.md).
+
+**Write the stick with Rufus** (<https://rufus.ie>, the portable version needs no install):
+
+1. Plug in the USB stick (8 GB or more). **Everything on it will be erased.**
+2. In Rufus: **Device** = your stick, **Boot selection** = the RIVEN ISO, **Partition scheme** = **GPT**,
+   **Target system** = **UEFI (non CSM)**, **Volume label** = `RIVEN`. Click **START**.
+3. When Rufus asks how to write the image, choose **"Write in ISO Image mode (Recommended)"**.
+   This keeps the stick readable in Windows, which is how RIVEN saves its problem reports onto it (step 6).
+   If Rufus offers to download extra GRUB files, say **Yes**.
+4. Wait for **READY**, then eject the stick.
+
+*Other tools (balenaEtcher, "DD image" mode, `dd`) also make a working stick, but it becomes read-only,
+so step 6 can't save reports onto it.* In that case save the report to a second USB drive instead (step 6).
 
 ## 2. Get Windows ready (2 minutes)
 
-On the stick, double-click **`Get ready for RIVEN (Windows).cmd`** and say **Yes** when Windows
-asks for permission. It:
-- checks how much free space drive C: has,
-- checks whether BitLocker is on,
-- offers to turn off **Fast Startup** (Windows then starts a few seconds slower, nothing else;
-  undo later with `powercfg /h on`),
-- shows how to export passwords saved in Chrome or Edge, if you want RIVEN Move to bring them over.
+Only needed if you want to **install** RIVEN or let it **read your Windows files**. Just trying RIVEN from
+the stick doesn't need any of this.
 
-Nothing is deleted and nothing is sent anywhere.
+1. **Turn off Fast Startup:** Start → type **cmd** → right-click **Command Prompt** → **Run as administrator**,
+   then run `powercfg /h off`. Windows then starts a few seconds slower, nothing else. Undo it later with
+   `powercfg /h on`.
+2. **Check BitLocker / Device encryption:** Settings → Privacy & security → **Device encryption**
+   (or Control Panel → BitLocker). If it's on, write down your recovery key (see "Safety first").
+3. **Check free space** on drive C: in File Explorer → This PC (see step 7 for how much you need).
+4. **Moving browser passwords?** Chrome and Edge can export them: Settings → Passwords → Export. Keep that file private
+   and delete it after RIVEN Move has imported it.
+
+Nothing is deleted and nothing is sent anywhere. *(A helper that does these checks for you,
+`Get ready for RIVEN (Windows).cmd`, comes back with a later build; it isn't inside the Repair 8 ISO.)*
 
 ## 3. Turn off Secure Boot (most PCs)
 
@@ -180,6 +195,11 @@ installer closes. To save one at any other moment (for example right after somet
 - Open the launcher (`Win`), type **report**, and open **Save report to USB stick**.
 - A notice says **"Report saved on the USB stick"** (folder `riven-reports`).
 
+*Stick written in DD mode (read-only)?* The save stops with "The USB stick is read-only." Plug in a second
+USB drive, open **Terminal** and run `riven-report --yes --output ~/riven-reports`, then copy the
+`riven-reports` folder from your Home folder onto that drive in File Explorer before you shut down
+(the live session forgets everything at shutdown).
+
 Back in Windows, open the stick: the **`riven-reports`** folder holds:
 
 | File | What it is |
@@ -193,8 +213,9 @@ Back in Windows, open the stick: the **`riven-reports`** folder holds:
 show things like your Wi-Fi network's name. Delete or blank out anything you don't want to share.
 
 **Send it:** zip the `riven-reports` folder (right-click → *Send to → Compressed (zipped) folder*)
-and attach it to the feedback form or email it to **TODO-contact-email**.
-<!-- TODO (Len): feedback form link and contact address. -->
+and attach it to a [GitHub bug report](https://github.com/lenzebest-max/riven-linux/issues/new/choose).
+If it contains anything you'd rather not post publicly, open a private ticket in the
+[RIVEN Discord](https://discord.gg/FTH93XWmbb) (#get-support) instead.
 
 ## 7. Optional: install next to Windows
 
@@ -235,6 +256,10 @@ start? Any error message (a photo is fine)?
   double-click the file. Use this at home only, not on public Wi-Fi (the copy travels unencrypted
   inside your home network).
 
+**Watch the disk space.** RIVEN Move checks free space first and stops before the disk is full, and it can
+link big Windows folders instead of copying them. On a small RIVEN partition (under 60 GB) choose
+**link** rather than copy for large folders.
+
 Check: did your files arrive (in folders like Documents, Pictures)? Browser bookmarks and
 passwords? Files are never overwritten: if a name already exists, the copy is kept as
 "name (from Windows)".
@@ -248,5 +273,10 @@ passwords? Files are never overwritten: if a name already exists, the copy is ke
 
 ## 10. Tell us
 
-Fill in the feedback form (**TODO-feedback-form-link**) and attach the `riven-reports` zip.
+- **Something broke:** a [bug report](https://github.com/lenzebest-max/riven-linux/issues/new?template=bug_report.yml)
+  with the `riven-reports` zip attached.
+- **Your overall verdict:** the [beta feedback form](https://github.com/lenzebest-max/riven-linux/issues/new?template=beta_feedback.yml)
+  (5 minutes; it covers your PC, what worked, and ratings). Speed numbers go in the
+  [performance report](https://github.com/lenzebest-max/riven-linux/issues/new?template=performance_report.yml).
+- **Questions while testing:** the [RIVEN Discord](https://discord.gg/FTH93XWmbb).
 Thank you. Every report, even "it didn't start at all", makes RIVEN better.

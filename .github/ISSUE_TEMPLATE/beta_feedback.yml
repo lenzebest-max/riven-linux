@@ -1,0 +1,108 @@
+name: Beta feedback (Public Beta 1)
+description: Your overall verdict after testing RIVEN. About 5 minutes. Bugs go in a bug report.
+title: "[Beta feedback] "
+labels: ["beta-1", "beta-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing RIVEN Public Beta 1. This form is your overall verdict; each problem you hit is more useful as its own **bug report** (with the saved report attached).
+        Everything here is public. Leave out names, Wi-Fi network names, email addresses and serial numbers.
+  - type: dropdown
+    id: version
+    attributes:
+      label: Which image did you test?
+      options:
+        - 1.0.0-public-beta1+repair8 (Repair 8)
+        - Other (say which below)
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How did you run it?
+      multiple: true
+      options:
+        - Live USB stick
+        - Installed next to Windows
+        - Installed on a whole or spare disk
+        - Virtual machine
+    validations:
+      required: true
+  - type: textarea
+    id: pc
+    attributes:
+      label: Your computer
+      description: CPU, graphics, RAM, Wi-Fi card, screen(s). Make and model if it's a laptop or ready-made PC.
+      placeholder: "AMD Ryzen 5 7600, NVIDIA RTX 4060, 16 GB, Intel AX210 Wi-Fi, 1440p 144 Hz"
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked? (tick everything you tried and that worked)
+      options:
+        - label: Started from the stick / VM to the desktop
+        - label: Picture sharp, right resolution, smooth
+        - label: Wi-Fi
+        - label: Network cable
+        - label: Bluetooth
+        - label: Sound (speakers / headphones)
+        - label: Microphone / webcam
+        - label: Browser (LibreWolf)
+        - label: File Explorer and Windows drive visible
+        - label: Store installs an app
+        - label: Sleep and wake up (laptop lid / sleep button)
+        - label: Shut down and restart
+        - label: Installing RIVEN
+        - label: Windows still starts after installing
+        - label: Games (Gaming Center / Steam)
+        - label: RIVEN Move
+  - type: textarea
+    id: broken
+    attributes:
+      label: What didn't work? (links to your bug reports are perfect)
+  - type: dropdown
+    id: speed
+    attributes:
+      label: How fast did RIVEN feel?
+      options:
+        - 5 - faster than Windows on this PC
+        - 4 - about the same as Windows
+        - 3 - a bit slower, fine
+        - 2 - noticeably slow
+        - 1 - too slow to use
+    validations:
+      required: true
+  - type: dropdown
+    id: looks
+    attributes:
+      label: Looks and polish
+      options: ["5 - great", "4 - good", "3 - okay", "2 - rough", "1 - poor"]
+    validations:
+      required: true
+  - type: dropdown
+    id: ease
+    attributes:
+      label: How easy was it to get started (download, stick, start)?
+      options: ["5 - very easy", "4 - easy", "3 - okay", "2 - hard", "1 - gave up"]
+    validations:
+      required: true
+  - type: dropdown
+    id: daily
+    attributes:
+      label: Would you use RIVEN every day once it's out of beta?
+      options:
+        - Yes
+        - Maybe, if the problems I hit are fixed
+        - No (please tell us why below)
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What's missing, or what would make you switch?
+  - type: textarea
+    id: best
+    attributes:
+      label: Best and worst moment

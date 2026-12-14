@@ -19,7 +19,8 @@ body:
       label: RIVEN version
       description: Shown in Control Center → System, or run `cat /etc/os-release` in a terminal.
       options:
-        - 1.0.0-public-beta1 (Leviathan)
+        - "1.0.0-public-beta1+repair8 (Leviathan, Repair 8, the current download)"
+        - 1.0.0-public-beta1 (Leviathan, 2026-12-09 image)
         - Other / development build (say which in the description)
     validations:
       required: true

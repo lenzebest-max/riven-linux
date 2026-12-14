@@ -1,0 +1,72 @@
+name: Performance report
+description: Timings and memory numbers from your PC, so we can track speed across hardware.
+title: "[Performance] "
+labels: ["area: performance", "beta-1"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Numbers from real PCs are gold, especially older or low-end ones. A phone stopwatch is fine for timings.
+        **Memory and boot numbers in a terminal** (open the launcher, type **terminal**):
+        ```
+        systemd-analyze            # boot time
+        free -h                    # memory in use
+        cat /etc/os-release | head -3
+        ```
+  - type: dropdown
+    id: version
+    attributes:
+      label: Image
+      options:
+        - 1.0.0-public-beta1+repair8 (Repair 8)
+        - Other (say which below)
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Running from
+      options: ["Live USB stick", "Installed (SSD / NVMe)", "Installed (hard disk)", "Virtual machine"]
+    validations:
+      required: true
+  - type: textarea
+    id: pc
+    attributes:
+      label: Computer
+      description: CPU, graphics, RAM, disk type. USB 2 or USB 3 port for the stick?
+    validations:
+      required: true
+  - type: input
+    id: boot
+    attributes:
+      label: Power button to usable desktop (seconds, stopwatch)
+  - type: textarea
+    id: analyze
+    attributes:
+      label: Output of systemd-analyze
+      render: shell
+  - type: textarea
+    id: free
+    attributes:
+      label: Output of free -h (1 minute after the desktop appears, nothing opened)
+      render: shell
+  - type: textarea
+    id: launch
+    attributes:
+      label: App start times (seconds, first and second start)
+      placeholder: |
+        File Explorer: 2.1 / 0.8
+        LibreWolf: 4.0 / 1.9
+        Control Center: 1.2 / 0.3
+        Store: 3.5 / 1.0
+  - type: dropdown
+    id: smooth
+    attributes:
+      label: Animations and scrolling
+      options: ["Smooth", "Mostly smooth", "Choppy", "Very choppy"]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything slow or stuttering (what you were doing, how long it took)

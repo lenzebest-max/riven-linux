@@ -1,7 +1,9 @@
 # RIVEN 1.0 Public Beta 1 (Leviathan): known issues
 
-Last updated: 2026-12-08. This list is deliberately honest. If you hit something that isn't here,
-please report it (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), step 6).
+Last updated: 2026-12-14, for **Public Beta 1 · Repair 8** (the image on the
+[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8)). This list is deliberately honest. If you hit something that isn't here,
+please [report it on GitHub](https://github.com/lenzebest-max/riven-linux/issues/new/choose) or in the
+[RIVEN Discord](https://discord.gg/FTH93XWmbb) (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), steps 6 and 10).
 
 ## How much has been tested
 
@@ -10,10 +12,22 @@ please report it (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), step 6).
 - **Real-PC testing has only just started.** So far RIVEN has been run from a USB stick on one real
   PC (AMD Ryzen, NVIDIA RTX 5060 Ti, Realtek Wi-Fi, ultrawide monitor). Problems found there were
   fixed, but **those fixes have not yet been proven on real hardware**. Public Beta 1 is how we find out.
-- **Installing next to Windows has not yet completed on a real PC.** The two attempts so far failed
-  for reasons that are now understood and checked for (Fast Startup was on; the Windows drive was
-  90 % full). The installer itself was last tested in a virtual machine, on an earlier development
-  build.
+- **One real install next to Windows so far** (the owner's PC, 2026-12-09, Public Beta 1). It installed
+  and both systems start. The first days on it found the disk-space and Wi-Fi problems listed below,
+  which were fixed for Repair 6 and later; those fixes are proven in a copy of that install running in a
+  virtual machine, **not yet on the PC itself**. No install of Repair 8 itself has been tested yet: that test is scheduled before the beta weekend.
+- **The Repair 8 automated test reached the desktop** and passed the lock-screen and report checks; its
+  feature check failed because of the missing security tools (first row below).
+
+## New in Repair 8 (read these first)
+
+| Issue | What to do |
+|---|---|
+| **The security tools aren't preinstalled in Repair 8.** nmap, John the Ripper, hashcat, Hydra, aircrack-ng, sqlmap, Nikto, Gobuster, ffuf and a few others were left out of this image by mistake, and so were `zip`, `ethtool` and `wireless-tools`. This is the "feature check" the automated test flagged. Cyber Lab's practice missions, ClamAV, YARA, Wireshark and tcpdump are included. | Install the missing tools from **Control Center → Security toolkit** (internet needed), or with `sudo apt install nmap zip`. The next image will include them again. |
+| **Saving a report fails on a read-only stick.** A stick written with balenaEtcher or Rufus's "DD image" mode can't be written to, so **Save report to USB stick** says "The USB stick is read-only". | Write the stick with Rufus in **ISO Image mode** (guide, step 1), or follow the workaround in guide step 6. |
+| **The image comes in two parts.** GitHub can't host one 3.6 GB file. | Join them before writing the stick, and check the result ([RELEASE.md](../RELEASE.md)). Neither part boots on its own. |
+| **The Windows helper `Get ready for RIVEN (Windows).cmd` isn't in the ISO.** | Do its three checks by hand (guide, step 2). |
+| **Installed systems: RIVEN Move could fill the disk** (found on the first real install, fixed in Repair 6 and later): Move now checks space first, stops before the disk is full, can link big Windows folders instead of copying them, and RIVEN warns when space runs low. | Give RIVEN at least 40 GB (80 GB is comfortable), and prefer **link** over copy for big folders. |
 
 ## Installing
 
@@ -37,6 +51,7 @@ please report it (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), step 6).
 
 | Issue | What to do |
 |---|---|
+| **A saved Wi-Fi network isn't joined at start-up if it was set up with a USB adapter that's now unplugged.** | Pick the network once in Quick Settings (`Win`+`A`). |
 | **Wi-Fi on some Realtek cards** (seen on an RTL8851BE card and a TP-Link USB adapter with RTL8821AU) didn't connect. Public Beta 1 contains several fixes (correct country rules, power saving off, better connection handling with clear error messages), but they're **not yet proven**. | Keep a network cable or phone USB tethering ready. Please save a report after a failed attempt: it now records the connection attempt. |
 | **NVIDIA graphics:** RIVEN includes NVIDIA's open driver, which supports **RTX 20-series / GTX 16-series and newer**. It has not yet been confirmed working on a real NVIDIA PC. Older NVIDIA cards get a basic, slower picture. | If the screen stays black, use **More options → RIVEN · safe graphics** in the start menu, and report it. |
 | **Printing and scanning** are included but haven't been tried with a real printer or scanner. | Please tell us if yours works. |

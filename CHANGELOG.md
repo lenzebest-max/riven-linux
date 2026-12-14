@@ -1,5 +1,27 @@
 # RIVEN Linux changelog (formerly ORBIT Linux)
 
+## Unreleased (in source, not in a published image yet)
+
+Changes merged after Repair 8. They reach testers only with the next built and tested image.
+
+- **Problem reports on read-only sticks:** when the stick was written in DD mode, `riven-save-report` now keeps the report in `~/riven-reports` and says so, instead of discarding it (BUG-003).
+- Desktop polish and performance work by the design and performance leads is tracked in `docs/design/DESIGN_LEDGER.md` and `docs/maintenance/performance-notes.md`. It is listed here once built.
+
+## 1.0.0-public-beta1+repair8 (2026-12-13): the published Public Beta 1 image
+
+The first publicly downloadable RIVEN image is a [GitHub pre-release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8).
+
+- **Image:** `riven-1.0.0-public-beta1+repair8-x86_64.iso`, 3,566,229,504 bytes, SHA-256 `6acc1d1bae13f50c49b7385830b2e6f0e284fb1159fcbb32d414497553c71209`, split into two 1,783,114,752-byte parts for hosting (RELEASE.md). 1,891 packages, kernel 6.18.59-riven1, RIVEN packages `1.0.0~public~beta1+repair8`.
+- **Contents:** everything from Repair 6 (below), so the installed-system fixes now also ship on the live image:
+  - VLC as the default player;
+  - Flameshot 13.3 from trixie-backports as the Snipping Tool;
+  - the Bibata cursor theme;
+  - `preload`;
+  - the Move disk-space guard;
+  - the Wi-Fi error handling.
+- **Automated test (UEFI VM):** desktop reached, lock screen OK, problem report OK, Security scan and quarantine OK, uBlock OK, RIVEN Move self-test OK, Cyber Lab LAB-OK. **The feature check failed:** the preinstalled security tools and `zip`, `ethtool` and `wireless-tools` are missing from this image (BUG-001, `docs/release/BUGS.md`), while `packages/riven-desktop.list` still includes them. The next image restores them.
+- Repair 7 (same day) was an unpublished candidate of the same build. Repair 8 compact (zstd, 2.7 GB) was built for size tests and not published.
+
 ## 1.0.0-public-beta1+repair6 (2026-12-12): installed system repairs
 
 Packages `1.0.0~public~beta1+repair6`, delivered through the offline repair kit.

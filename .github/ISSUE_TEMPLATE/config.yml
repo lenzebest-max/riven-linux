@@ -1,1 +1,11 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Known issues for Public Beta 1
+    url: https://github.com/lenzebest-max/riven-linux/blob/main/beta/KNOWN-ISSUES.md
+    about: Check here first. Problems we already know about, with workarounds.
+  - name: Questions and help (RIVEN Discord)
+    url: https://discord.gg/FTH93XWmbb
+    about: Ask in #help, or open a private ticket in #get-support for anything personal.
+  - name: Security vulnerability
+    url: https://github.com/lenzebest-max/riven-linux/security/policy
+    about: Never in a public issue. Report privately as described in SECURITY.md.
