@@ -8,7 +8,7 @@ Changes merged after Repair 8. They reach testers only with the next built and t
 - **Installer:** the title says "RIVEN Linux 1.0 Public Beta 1"; Support, Known issues and Release notes buttons point to the real pages; the slideshow walks you through RIVEN while files copy (Windows-key search, personalising and modes, the Store, updates and restore points, first start, how to send beta feedback) (design ledger D5, D7).
 - **System links:** `/etc/os-release` has real home, support, bug-report and privacy URLs (D6).
 - **Desktop details:** the dock's offline icon no longer looks like a close button; the unread badge sits beside the clock; calendar weekday letters show on C/POSIX locales; the Modes menu shows icons and the full Privacy description (D1–D4).
-- Performance work is tracked in `docs/maintenance/performance-notes.md` and listed here once built.
+- **Lighter background work (unmeasured until the next build):** system stats only poll while something shows them; Bluetooth state from BlueZ signals instead of polling; the miner watch no longer writes to disk every 2 minutes; Control Center isn't preloaded on PCs with less than ~5.5 GB RAM; hidden shell panels are built after the first frame; KDE Connect starts only once a phone is paired; printing starts on demand; sensor and audio filter services off by default (performance notes P6–P12; baseline in `docs/maintenance/perf-2026-12-14-baseline.md`).
 
 ## 1.0.0-public-beta1+repair8 (2026-12-13): the published Public Beta 1 image
 
