@@ -22,7 +22,7 @@ for x in usr/bin/riven-install usr/bin/riven-report usr/bin/riven-save-report us
          usr/lib/riven/installer/unsparse-boot-files usr/lib/riven/installer/keyboard-to-kde \
          usr/lib/riven/tests/install-driver usr/lib/riven/tests/installed-checks \
          usr/lib/riven/riven-scan usr/lib/riven/riven-tools usr/lib/riven/riven-lab usr/lib/riven/riven-security-watch \
-         usr/lib/riven/riven-games usr/lib/riven/riven-privacy usr/lib/riven/riven-move usr/lib/riven/riven-move-root usr/lib/riven/riven-welcome-once usr/lib/riven/riven-system usr/lib/riven/riven-alarm-ring usr/lib/riven/riven-run-windows usr/lib/riven/riven-addons usr/lib/riven/riven-browser-policy usr/lib/riven/riven-settle usr/lib/riven/riven-space-watch \
+         usr/lib/riven/riven-games usr/lib/riven/riven-privacy usr/lib/riven/riven-move usr/lib/riven/riven-move-root usr/lib/riven/riven-welcome-once usr/lib/riven/riven-system usr/lib/riven/riven-alarm-ring usr/lib/riven/riven-run-windows usr/lib/riven/riven-addons usr/lib/riven/riven-browser-policy usr/lib/riven/riven-settle usr/lib/riven/riven-space-watch usr/lib/riven/riven-auto-update \
          usr/lib/riven/riven-snip usr/lib/riven/riven-webapp \
          etc/grub.d/42_riven_snapshots etc/initramfs-tools/scripts/local-bottom/riven-snapshot; do
   [[ -f "$D/$x" ]] || { echo "install-extra: missing executable $x" >&2; exit 1; }

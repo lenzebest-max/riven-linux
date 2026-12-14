@@ -45,10 +45,10 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
 > [docs/TESTING-VIRTUALBOX.md](../docs/TESTING-VIRTUALBOX.md). Nothing on your PC changes. Real-PC
 > tests (Wi-Fi, graphics, sound, sleep) are the most valuable, though.
 
-**Download** (Public Beta 1 · Repair 8, about 3.6 GB in total) from the
-[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8):
+**Download** (Public Beta 1 · Repair 9, about 3.81 GB in total) from the
+[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9):
 
-1. Save **`riven-repair8.iso.001`**, **`riven-repair8.iso.002`** and **`SHA256SUMS.txt`** into one folder,
+1. Save **`riven-repair9.iso.001`**, **`riven-repair9.iso.002`** and **`SHA256SUMS.txt`** into one folder,
    for example `Downloads`. Neither part starts a PC on its own.
 2. Join the two parts into the ISO. Either:
    - use the **Join and verify** button on the [website](https://lenzebest-max.github.io/riven-linux/#beta)
@@ -56,12 +56,12 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
    - open **Command Prompt** in that folder (type `cmd` in File Explorer's address bar) and run
 
      ```bat
-     copy /b riven-repair8.iso.001+riven-repair8.iso.002 riven-1.0.0-public-beta1+repair8-x86_64.iso
-     certutil -hashfile riven-1.0.0-public-beta1+repair8-x86_64.iso SHA256
+     copy /b riven-repair9.iso.001+riven-repair9.iso.002 riven-1.0.0-public-beta1+repair9-x86_64.iso
+     certutil -hashfile riven-1.0.0-public-beta1+repair9-x86_64.iso SHA256
      ```
 
-3. The ISO must be **3,566,229,504 bytes** and the code `certutil` prints must be
-   `6acc1d1bae13f50c49b7385830b2e6f0e284fb1159fcbb32d414497553c71209`. If it differs, download the parts again.
+3. The ISO must be **3,809,591,296 bytes** and the code `certutil` prints must be
+   `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`. If it differs, download the parts again.
    Full instructions for Linux and macOS: [RELEASE.md](../RELEASE.md).
 
 **Write the stick with Rufus** (<https://rufus.ie>, the portable version needs no install):
@@ -92,7 +92,7 @@ the stick doesn't need any of this.
    and delete it after RIVEN Move has imported it.
 
 Nothing is deleted and nothing is sent anywhere. *(A helper that does these checks for you,
-`Get ready for RIVEN (Windows).cmd`, comes back with a later build; it isn't inside the Repair 8 ISO.)*
+`Get ready for RIVEN (Windows).cmd`, comes back with a later build; it isn't inside the Repair 9 ISO.)*
 
 ## 3. Turn off Secure Boot (most PCs)
 

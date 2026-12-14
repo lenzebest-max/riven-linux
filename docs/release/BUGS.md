@@ -12,7 +12,7 @@ pre-release) · `r8c` = Repair 8 compact (not published).
 
 | ID | Sev | Area | Summary | Affects | Status | Owner |
 |---|---|---|---|---|---|---|
-| BUG-001 | High | security / build | Preinstalled security toolkit missing from the image | r7, r8, r8c | Open: needs a rebuild | release |
+| BUG-001 | High | security / build | Preinstalled security toolkit missing from the image | r7, r8, r8c | Fixed in Repair 9 | release |
 | BUG-002 | High | docs | Tester guide step 1 describes a USB zip that isn't published | r8 | Fixed in source (docs) | QA |
 | BUG-003 | Medium | live / report | Saving a problem report fails on a stick written in DD mode | r8 (expected) | Open: needs confirmation | QA |
 | BUG-004 | Medium | docs | Known issues dated 2026-12-08, missing the 2026-12-12 findings | r8 | Fixed in source (docs) | QA |
@@ -22,7 +22,9 @@ pre-release) · `r8c` = Repair 8 compact (not published).
 
 ---
 
-### BUG-001 · High · Preinstalled security toolkit missing from the image
+### BUG-001 · Fixed in Repair 9
+
+The Repair 9 manifest contains all 21 missing packages. Both QEMU feature probes passed. The following evidence describes earlier images.
 
 - **Found:** 2026-12-14, QA review of `out/repair8-uefi.log` and `out/repair8.packages`.
 - **Evidence:** The VM feature probe in the published Repair 8 image prints

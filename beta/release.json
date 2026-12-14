@@ -1,41 +1,41 @@
 {
   "$comment": "Single source of truth for PUBLIC release facts (website, README, RELEASE.md, GitHub release, Discord). Change it only when a build is actually published. Checked by tools/release/check-release.mjs. Stages: dev (not public) -> candidate (built + VM-tested, not public) -> published (on GitHub, announced).",
   "product": "RIVEN Linux",
-  "version": "1.0.0-public-beta1+repair8",
+  "version": "1.0.0-public-beta1+repair9",
   "codename": "Leviathan",
   "channel": "Public Beta 1",
-  "build": "Repair 8",
+  "build": "Repair 9",
   "stage": "published",
   "published": "2026-12-14",
-  "built": "2026-12-13",
-  "tag": "v1.0.0-public-beta1-repair8",
+  "built": "2026-12-14",
+  "tag": "v1.0.0-public-beta1-repair9",
   "repo": "lenzebest-max/riven-linux",
   "website": "https://lenzebest-max.github.io/riven-linux/",
   "discordInvite": "https://discord.gg/FTH93XWmbb",
   "iso": {
-    "name": "riven-1.0.0-public-beta1+repair8-x86_64.iso",
-    "bytes": 3566229504,
-    "sha256": "6acc1d1bae13f50c49b7385830b2e6f0e284fb1159fcbb32d414497553c71209",
+    "name": "riven-1.0.0-public-beta1+repair9-x86_64.iso",
+    "bytes": 3809591296,
+    "sha256": "ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329",
     "parts": [
-      { "name": "riven-repair8.iso.001", "bytes": 1783114752 },
-      { "name": "riven-repair8.iso.002", "bytes": 1783114752 }
+      { "name": "riven-repair9.iso.001", "bytes": 1904795648 },
+      { "name": "riven-repair9.iso.002", "bytes": 1904795648 }
     ]
   },
   "base": "Debian 13 (trixie)",
   "kernel": "6.18.59-riven1",
-  "packages": 1891,
+  "packages": 1983,
   "vmTest": {
-    "date": "2026-12-13",
-    "mode": "UEFI",
+    "date": "2026-12-14",
+    "mode": "BIOS and UEFI",
     "desktop": "ok",
     "lock": "ok",
     "report": "ok",
-    "features": "fail",
-    "failureNote": "Preinstalled security tools missing from the image (BUG-001)."
+    "features": "ok",
+    "failureNote": ""
   },
   "nextBuild": {
     "stage": "dev",
-    "note": "Restores the security toolkit (BUG-001) and carries the fixes listed under Unreleased in CHANGELOG.md. Not public until built, VM-tested and approved by the owner."
+    "note": "Later changes are listed under Unreleased in CHANGELOG.md."
   },
   "betaWeekend": "2026-12-19"
 }

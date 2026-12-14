@@ -1,7 +1,7 @@
 # RIVEN Public Beta 1 · Beta tester handbook
 
 **Beta weekend: Saturday 19 and Sunday 20 December 2026.**
-Image: **Public Beta 1 · Repair 8** ([download](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8)).
+Image: **Public Beta 1 · Repair 9** ([download](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9)).
 Questions: [RIVEN Discord](https://discord.gg/FTH93XWmbb).
 
 New to RIVEN? Read this page first, then follow the step-by-step [tester guide](BETA-TESTER-GUIDE.md).
@@ -41,7 +41,7 @@ VirtualBox.
 - [ ] I know my **BitLocker recovery key**, or know that BitLocker is off (guide, step 0).
 - [ ] I have a **spare USB stick** I can erase, and the downloaded ISO **passed its checksum** (guide, step 1).
 - [ ] I have a **network cable or phone tethering** ready, in case Wi-Fi doesn't work.
-- [ ] I've read the [known issues](KNOWN-ISSUES.md), especially "New in Repair 8".
+- [ ] I've read the [known issues](KNOWN-ISSUES.md), especially "New in Repair 9".
 - [ ] To install: Fast Startup is off and drive C: has enough free space (guide, steps 2 and 7).
 
 > ⚠️ **Never choose "Use the whole disk" in the installer** unless you want everything on that disk erased, Windows
@@ -117,8 +117,7 @@ Check [ProtonDB](https://www.protondb.com).
 
 **Can I run Windows programs?** Often, through Wine (preinstalled). Some don't work.
 
-**Where are nmap and the other security tools?** They are missing from Repair 8 by mistake. Install them from
-Control Center → Security toolkit (see the [known issues](KNOWN-ISSUES.md)).
+**What changed since Repair 8?** Repair 9 restores the missing packages and passes both virtual-machine desktop tests.
 
 **Will there be updates during the weekend?** Debian security updates arrive through Update Center. RIVEN's own packages
 change with a new download; we'll announce a new image only once it has been tested.

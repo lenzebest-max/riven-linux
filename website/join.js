@@ -1,5 +1,5 @@
 const joinButton=document.getElementById('join'),parts=document.getElementById('parts'),result=document.getElementById('result');
-const expectedParts=['b6b7db1e73acaf81a791ddd93d45149f336fa0debc0b8546c253865d699a681d','1089b7cb6d94e217b8ed98a844ccb8869e203e8654ba5fe6ee4ae1899c70e5ee'];
+const expectedParts=['63dfd3574f7dc1fa910b610c4590ea18dfd74323b9c400f5327f73aa544ec0d6','7ebe6059a6d0971b6cc8345febb38e283ed28d3c845052d33e67c8d8604b5e75'];
 if(window.showSaveFilePicker && window.isSecureContext){
   document.getElementById('localJoin').hidden=false;
   parts.onchange=()=>{
@@ -8,13 +8,13 @@ if(window.showSaveFilePicker && window.isSecureContext){
   };
   joinButton.onclick=async()=>{
     const files=Array.from(parts.files).sort((a,b)=>a.name.localeCompare(b.name));
-    if(files.some((f,i)=>!f.name.endsWith('.00'+(i+1))||f.size!==1783114752)){
+    if(files.some((f,i)=>!f.name.endsWith('.00'+(i+1))||f.size!==1904795648)){
       result.textContent='Choose one complete .001 file and one complete .002 file.';return;
     }
     let writer;
     joinButton.disabled=parts.disabled=true;
     try{
-      const destination=await showSaveFilePicker({suggestedName:'riven-1.0.0-public-beta1+repair8-x86_64.iso'});
+      const destination=await showSaveFilePicker({suggestedName:'riven-1.0.0-public-beta1+repair9-x86_64.iso'});
       if(!destination.name.toLowerCase().endsWith('.iso'))throw Error('Choose an .iso filename.');
       const whole=await hashwasm.createSHA256(),piece=await hashwasm.createSHA256();
       whole.init();
@@ -26,7 +26,7 @@ if(window.showSaveFilePicker && window.isSecureContext){
           const data=new Uint8Array(await f.slice(offset,offset+8388608).arrayBuffer());
           piece.update(data);whole.update(data);await writer.write(data);
           completed+=data.length;
-          result.textContent='Joining and verifying · '+Math.floor(100*completed/3566229504)+'%';
+          result.textContent='Joining and verifying · '+Math.floor(100*completed/3809591296)+'%';
         }
         if(piece.digest()!==expectedParts[i])throw Error('Part '+(i+1)+' failed verification. Download that part again.');
       }

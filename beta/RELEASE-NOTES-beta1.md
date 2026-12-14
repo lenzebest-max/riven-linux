@@ -1,8 +1,10 @@
 # RIVEN 1.0 Public Beta 1 (Leviathan): release notes
 
-**Current image** · Public Beta 1 + Repair 8 · [Download both parts](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair8) · [Assembly and checksum](../RELEASE.md)
+Repair 9 restores the missing utilities, including zip, and fixes permissions for the automatic updater. The updater requires a configured source and stays off in live sessions.
 
-The release includes a full ISO split into two parts. The UEFI test started the desktop but failed a feature check. The notes below describe the original beta.
+**Current image** · Public Beta 1 + Repair 9 · [Download both parts](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9) · [Assembly and checksum](../RELEASE.md)
+
+The release includes a full ISO split into two parts. Both BIOS and UEFI desktop tests passed in QEMU, including feature, lock and report checks. Installation and real hardware remain untested on this build. The notes below describe the original beta.
 
 RIVEN is a free Linux desktop built on **Debian 13 "trixie"**, with its own desktop shell, apps and
 look, KDE's KWin underneath, and RIVEN's own build of the Linux 6.18 kernel. It aims to be
