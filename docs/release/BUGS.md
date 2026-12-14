@@ -85,4 +85,4 @@ rendering; P10 targets it.
 
 **Still needed:**
 - the hardware number from the owner's PC: `systemd-analyze` and `~/.local/state/riven/session-timing.log`;
-- an `accel=` line in the desktop test log, so future VM numbers say kvm or tcg (performance lead, next build).
+- ~~an `accel=` line in the desktop test log~~: done in source on 2026-12-14. `tests/desktop/qemu-desktop-test.sh` writes `accel.txt` next to `serial.log`; it hasn't run in a real test yet.
