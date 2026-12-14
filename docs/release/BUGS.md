@@ -18,7 +18,7 @@ pre-release) · `r8c` = Repair 8 compact (not published).
 | BUG-004 | Medium | docs | Known issues dated 2026-12-08, missing the 2026-12-12 findings | r8 | Fixed in source (docs) | QA |
 | BUG-005 | Low | docs | CHANGELOG has no Repair 7 / 8 entries | r8 | Fixed in source (docs) | QA |
 | BUG-006 | Medium | Wi-Fi | Saved Wi-Fi doesn't reconnect at boot when its adapter was unplugged | beta1+ | Open | systems |
-| BUG-007 | Medium | performance | Desktop takes 66 s to appear in the UEFI VM test | r8 | Open: needs a measurement on hardware | performance (len-a9) |
+| BUG-007 | Low | performance | 66 s to desktop in the live-ISO VM test is not a hardware-comparable number | r8 | Open: hardware number pending | performance (len-a9) |
 
 ---
 
@@ -69,7 +69,20 @@ From `docs/maintenance/RIVEN_MAINTENANCE_LOG.md` (follow-ups): when the saved ne
 that isn't plugged in at boot, the network isn't joined automatically. Fixing it needs a root secret agent
 (see the `riven-wifi` notes). Workaround: choose the network once in Quick Settings.
 
-### BUG-007 · Medium · Slow desktop start in the VM test
+### BUG-007 · Low · Slow desktop start in the VM test (a VM number, not a hardware one)
 
-The r8 UEFI log shows `DESKTOP shell s "ok …" after 66s`. That VM renders in software, so this isn't yet a
-hardware number. Handed to the performance lead for a real measurement (boot to usable desktop on the owner's PC).
+The r8 UEFI log shows `DESKTOP shell s "ok …" after 66s`. Per the performance lead (2026-12-14), that figure isn't comparable to real hardware:
+
+- It is counted from the probe's own start in the **live** session: account creation, plus every file read cold from
+  squashfs on an emulated SATA DVD.
+- `tests/lib/qemu.sh` falls back to TCG (full CPU emulation, llvmpipe) whenever `/dev/kvm` isn't writable, and the log
+  doesn't record which accelerator was used.
+
+**Installed-system VM baseline** (KVM, llvmpipe, 2.5 GB RAM): desktop ready **12.2 s** after kernel start. Systemd
+userspace finished at 3.7 s, SDDM at 5.9 s and the shell at 6.9 s, with the first frame at 13.2 s
+(`docs/maintenance/perf-2026-12-14-baseline.md`). The largest share is the shell's ~6 s to first frame under software
+rendering; P10 targets it.
+
+**Still needed:**
+- the hardware number from the owner's PC: `systemd-analyze` and `~/.local/state/riven/session-timing.log`;
+- an `accel=` line in the desktop test log, so future VM numbers say kvm or tcg (performance lead, next build).

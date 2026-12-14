@@ -31,7 +31,7 @@ no evidence says **not run**. Bugs found go to [BUGS.md](BUGS.md).
 
 | ID | Test | Steps | Expected | Last result |
 |---|---|---|---|---|
-| BOOT-01 | UEFI live boot | Boot the ISO in UEFI mode and choose RIVEN | Desktop with dock | **PASS** r8 VM-auto (desktop after 66 s in a software-rendered VM, BUG-007) |
+| BOOT-01 | UEFI live boot | Boot the ISO in UEFI mode and choose RIVEN | Desktop with dock | **PASS** r8 VM-auto (66 s in the live-ISO VM, possibly TCG: not hardware-comparable, BUG-007) |
 | BOOT-02 | Safe graphics | More options → safe graphics | Desktop at basic resolution | **not run** on r8 |
 | BOOT-03 | Rufus ISO-mode stick | Write with Rufus in ISO mode (guide step 1), then boot on a UEFI PC | GRUB menu, then desktop | **not run** (only the older FAT32 file-copy stick was tested on HW) |
 | BOOT-04 | DD-mode stick | Write with balenaEtcher, then boot | Desktop; Save report keeps it in `~/riven-reports` (next build) | **not run** |
