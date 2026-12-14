@@ -1,0 +1,5 @@
+# RIVEN: one cursor everywhere (KDE, GTK and X11 apps through the settings portal).
+# Bibata Modern Ice: rounded, high-contrast and readable on 1440p; 32 px matches Windows' pointer size.
+[Mouse]
+cursorTheme=Bibata-Modern-Ice
+cursorSize=32

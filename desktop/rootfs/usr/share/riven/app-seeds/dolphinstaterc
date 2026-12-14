@@ -1,0 +1,5 @@
+# File Explorer (Dolphin) layout for new accounts: Places on the left, Information (preview and details of
+# the selected file) on the right, Folders and Terminal hidden. Made by desktop/assets/gen-dolphin-state.py;
+# copied to ~/.local/state/dolphinstaterc by riven-app-seed only when the account has none.
+[MainWindow]
+State=AAAA/wAAAAD9AAAAAwAAAAAAAADIAAADD/wCAAAAAvsAAAAWAGYAbwBsAGQAZQByAHMARABvAGMAawAAAAAA/////wAAAB4A////+wAAABQAcABsAGEAYwBlAHMARABvAGMAawEAAAARAAADDwAAAB4A////AAAAAQAAASIAAAMP/AIAAAAB+wAAABAAaQBuAGYAbwBEAG8AYwBrAQAAABEAAAMPAAAAHgD///8AAAADAAAAAAAAAAD8AQAAAAH7AAAAGAB0AGUAcgBtAGkAbgBhAGwARABvAGMAawAAAAAA/////wAAAFEA////AAADCgAAAw8AAAAEAAAABAAAAAgAAAAI/AAAAAEAAAACAAAAAQAAABYAbQBhAGkAbgBUAG8AbwBsAEIAYQByAQAAAAD/////AAAAAAAAAAA=

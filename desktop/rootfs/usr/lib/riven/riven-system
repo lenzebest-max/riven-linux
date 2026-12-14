@@ -1,0 +1,898 @@
+#!/usr/bin/python3
+"""riven-system: back end of the Update Center, App Store, Driver Manager and System Doctor.
+
+  riven-system updates-check                  what can be updated (Debian, Flatpak, firmware); no password needed
+  riven-system updates-apply                  snapshot, then install every update (administrator)
+  riven-system store-search QUERY             apps from Debian and Flathub
+  riven-system store-library                  installed Flathub apps
+  riven-system store-install debian|flathub ID       (Debian: administrator; Flathub: your account)
+  riven-system store-remove debian|flathub ID
+  riven-system drivers                        hardware that wants a driver or firmware package
+  riven-system drivers-install PKG...         (administrator; only driver/firmware names)
+  riven-system doctor                         health checks with fixes
+  riven-system netscope                       which app talks to which server, and open ports
+  riven-system doctor-fix ID                  run one fix (clean-space, failed-services: administrator)
+With --json every message is one JSON object per line; the last one is {"type": "data", ...}.
+"""
+import sys; sys.dont_write_bytecode = True
+import argparse, json, os, re, shutil, subprocess, time
+from pathlib import Path
+
+JSON = False
+SELF = "/usr/lib/riven/riven-system"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "riven" / "apt-lists"
+PKG_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]{0,80}$")
+FLATPAK_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
+DRIVER_RE = re.compile(r"^(nvidia-driver|nvidia-kernel-dkms|nvidia-open-kernel-dkms|firmware-[a-z0-9-]+|broadcom-sta-dkms|"
+                       r"intel-microcode|amd64-microcode|bluez-firmware|mesa-vulkan-drivers|intel-media-va-driver-non-free)$")
+
+
+def emit(o):
+    if JSON:
+        print(json.dumps(o), flush=True)
+    elif o.get("type") != "data":
+        print(o.get("message") or o.get("label") or "", flush=True)
+
+
+def run(cmd, **kw):
+    """A missing tool counts as "not available" (exit 127), never as a crash."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 127, "", "")
+
+
+def admin(*args):
+    """Run one of our own administrator verbs through pkexec, streaming its events."""
+    if os.geteuid() == 0:
+        return None
+    p = subprocess.Popen(["pkexec", SELF, "--json", *args], stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        try:
+            emit(json.loads(line))
+        except ValueError:
+            pass
+    p.wait()
+    if p.returncode in (126, 127):
+        emit({"type": "error", "message": "Cancelled: the administrator password was not given."})
+    return p.returncode
+
+
+# ============================================================================== updates
+def apt_user_opts():
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / "partial").mkdir(exist_ok=True)
+    return ["-o", f"Dir::State::Lists={CACHE}", "-o", "Debug::NoLocking=1"]
+
+
+def parse_upgradable(text):
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^([^/\s]+)/\S+\s+(\S+)\s+\S+\s+\[upgradable from: ([^\]]+)\]", line)
+        if m:
+            out.append({"source": "debian", "id": m.group(1), "name": m.group(1), "new": m.group(2), "old": m.group(3),
+                        "security": "-security" in line})
+    return out
+
+
+def has_default_route(proc=Path("/proc/net")):
+    """Is there any way out of this PC (an IPv4 or IPv6 default route)? Without one, every download
+    attempt can only fail, so the Update Center skips them instead of waiting on each."""
+    try:
+        for line in (proc / "route").read_text().splitlines()[1:]:
+            f = line.split()
+            if len(f) > 1 and f[0] != "lo" and f[1] == "00000000":
+                return True
+    except OSError:
+        pass
+    try:
+        for line in (proc / "ipv6_route").read_text().splitlines():
+            f = line.split()
+            if len(f) == 10 and f[0] == "0" * 32 and f[1] == "00" and f[9] != "lo":
+                return True
+    except OSError:
+        pass
+    return False
+
+
+FWUPD_METADATA = (Path("/var/lib/fwupd/metadata"), Path("/usr/share/fwupd/remotes.d/vendor/firmware"))
+
+
+def firmware_metadata_present(roots=FWUPD_METADATA):
+    """fwupd can only report firmware updates from metadata it already has (RIVEN never downloads it
+    by itself: fwupd-refresh.timer is off). Without any, starting the fwupd daemon just to hear "no
+    updates" costs seconds, and on a broken system its D-Bus start timed out after 25 s."""
+    for root in roots:
+        try:
+            if any(p.is_file() for p in root.rglob("*")):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def parse_fwupd_updates(text):
+    out = []
+    try:
+        for dev in json.loads(text or "{}").get("Devices", []):
+            for rel in dev.get("Releases", [])[:1]:
+                out.append({"source": "firmware", "id": dev.get("DeviceId", ""), "name": dev.get("Name", "device"),
+                            "new": rel.get("Version", ""), "old": dev.get("Version", "")})
+    except (ValueError, AttributeError):
+        pass
+    return out
+
+
+def write_atomic(path, text):
+    """Temp file + rename: a full disk or a crash never leaves a cut-off file behind."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(text)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def updates_check():
+    updates_file = CACHE.parent / "updates.json"
+    try:
+        last = json.loads(updates_file.read_text())
+        if not isinstance(last, dict):
+            last = {}
+    except (OSError, ValueError):
+        last = {}
+    online = has_default_route()
+    opts = apt_user_opts()
+    if online:
+        emit({"type": "stage", "label": "Checking Debian for updates"})
+        run(["apt-get", "update", "-qq", *opts])          # into your own cache: no password needed
+    else:
+        emit({"type": "stage", "label": "Offline: showing what the last check found"})
+    debian = parse_upgradable(run(["apt", "list", "--upgradable", *opts]).stdout)
+    flat = []
+    if not online:
+        flat = [f for f in last.get("flatpak", []) if isinstance(f, dict)]
+    elif shutil.which("flatpak"):
+        emit({"type": "stage", "label": "Checking Flatpak apps"})
+        for scope in ("--user", "--system"):
+            r = run(["flatpak", "remote-ls", "--updates", scope, "--columns=application,version"])
+            for line in r.stdout.splitlines():
+                parts = line.split("\t")
+                if parts and FLATPAK_RE.match(parts[0]):
+                    flat.append({"source": "flathub", "id": parts[0], "name": parts[0].split(".")[-1], "new": parts[1] if len(parts) > 1 else "",
+                                 "old": "", "scope": scope[2:]})
+
+    def data_for(fw):
+        return {"type": "data", "domain": "updates", "time": int(time.time()), "debian": debian, "flatpak": flat, "firmware": fw,
+                "count": len(debian) + len(flat) + len(fw), "security": sum(1 for d in debian if d["security"]), "offline": not online}
+
+    fw = []
+    if shutil.which("fwupdmgr") and firmware_metadata_present():
+        # Show Debian and Flatpak results at once; firmware follows (the page lists each "data" event).
+        emit(data_for(fw))
+        emit({"type": "stage", "label": "Checking firmware"})
+        try:
+            fw = parse_fwupd_updates(run(["fwupdmgr", "get-updates", "--json"], timeout=30).stdout)
+        except subprocess.TimeoutExpired:
+            fw = []
+    data = data_for(fw)
+    write_atomic(updates_file, json.dumps(data))
+    emit(data)
+
+
+def updates_apply():
+    if os.geteuid() != 0:
+        rc = admin("updates-apply")
+        if shutil.which("flatpak"):
+            emit({"type": "stage", "label": "Updating your Flatpak apps"})
+            run(["flatpak", "update", "--user", "-y", "--noninteractive"])
+        updates_check()
+        return rc or 0
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    if shutil.which("riven-recovery"):
+        emit({"type": "stage", "label": "Taking a snapshot first (you can roll back)"})
+        run(["riven-recovery", "create", "Before updates " + time.strftime("%Y-%m-%d %H:%M")])
+    emit({"type": "stage", "label": "Downloading the package lists"})
+    run(["apt-get", "update", "-q"], env=env)
+    emit({"type": "stage", "label": "Installing updates"})
+    r = run(["apt-get", "-y", "-q", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "full-upgrade"], env=env)
+    if r.returncode != 0:
+        emit({"type": "error", "message": "Some updates failed: " + (r.stderr or r.stdout).strip().splitlines()[-1:][0][:200] if (r.stderr or r.stdout).strip() else "Some updates failed."})
+        return r.returncode
+    if shutil.which("flatpak"):
+        emit({"type": "stage", "label": "Updating system Flatpak apps"})
+        run(["flatpak", "update", "--system", "-y", "--noninteractive"])
+    if shutil.which("fwupdmgr") and has_default_route():   # offline, refresh could only fail after its timeouts
+        try:
+            run(["fwupdmgr", "refresh", "--force"], timeout=120)
+            run(["fwupdmgr", "update", "-y", "--no-reboot-check"], timeout=1800)
+        except subprocess.TimeoutExpired:
+            emit({"type": "stage", "label": "Firmware check took too long; skipped"})
+    emit({"type": "ok", "message": "Everything is up to date." + (" Restart to finish the kernel update." if Path("/run/reboot-required").exists() else "")})
+    return 0
+
+
+# ============================================================================== store
+def parse_apt_search(text):
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"^(\S+) - (.*)$", line)
+        if m and PKG_RE.match(m.group(1)):
+            out.append({"source": "debian", "id": m.group(1), "name": m.group(1), "summary": m.group(2)})
+    return out
+
+
+def installed_debian(names):
+    if not names:
+        return set()
+    r = run(["dpkg-query", "-W", "-f", "${Package} ${Status}\n", *names])
+    return {l.split()[0] for l in r.stdout.splitlines() if l.endswith("install ok installed")}
+
+
+def store_search(q):
+    q = q.strip()[:60]
+    if not q:
+        emit({"type": "data", "domain": "store", "query": q, "results": []}); return
+    deb = parse_apt_search(run(["apt-cache", "search", "--names-only", q]).stdout)[:40]
+    if len(deb) < 10:
+        deb += [d for d in parse_apt_search(run(["apt-cache", "search", q]).stdout) if d["id"] not in {x["id"] for x in deb}][:30]
+    have = installed_debian([d["id"] for d in deb])
+    for d in deb:
+        d["installed"] = d["id"] in have
+    flat = []
+    if shutil.which("flatpak"):
+        r = run(["flatpak", "search", "--columns=application,name,description", q])
+        user_apps = set(run(["flatpak", "list", "--app", "--columns=application"]).stdout.split())
+        for line in r.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 2 and FLATPAK_RE.match(parts[0]):
+                flat.append({"source": "flathub", "id": parts[0], "name": parts[1], "summary": parts[2] if len(parts) > 2 else "",
+                             "installed": parts[0] in user_apps})
+    ql = q.lower()
+    key = lambda a: (0 if a["name"].lower() == ql else 1 if a["name"].lower().startswith(ql) else 2, len(a["name"]))
+    results = sorted(flat[:30], key=key) + sorted(deb, key=key)
+    emit({"type": "data", "domain": "store", "query": q, "results": results[:60],
+          "flathub": shutil.which("flatpak") is not None and bool(run(["flatpak", "remotes", "--columns=name"]).stdout.strip())})
+
+
+def store_library():
+    """Installed Flathub apps (yours and the system's) for the Store's Library."""
+    apps = []
+    if shutil.which("flatpak"):
+        for scope in ("--user", "--system"):
+            r = run(["flatpak", "list", "--app", scope, "--columns=application,name,version"])
+            for line in r.stdout.splitlines():
+                parts = line.split("\t")
+                if parts and FLATPAK_RE.match(parts[0]) and parts[0] not in {a["id"] for a in apps}:
+                    apps.append({"source": "flathub", "id": parts[0], "name": parts[1] if len(parts) > 1 else parts[0],
+                                 "version": parts[2] if len(parts) > 2 else "", "scope": scope[2:]})
+    emit({"type": "data", "domain": "library", "apps": sorted(apps, key=lambda a: a["name"].lower())})
+
+
+GTK_THEME_FLATPAK = "org.gtk.Gtk3theme.Breeze"   # RIVEN's GTK 3 theme for Store apps (they cannot see /usr/share/themes)
+
+
+def gtk_theme_for_flatpak():
+    """After a Store install: the Breeze GTK 3 theme from Flathub, once, so GTK apps match RIVEN (failure is harmless)."""
+    if GTK_THEME_FLATPAK not in run(["flatpak", "list", "--runtime", "--columns=application"]).stdout.split():
+        run(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", GTK_THEME_FLATPAK])
+
+
+def store_change(action, source, pid):
+    if source == "flathub":
+        if not FLATPAK_RE.match(pid):
+            raise ValueError("not a Flathub app id")
+        run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"])
+        emit({"type": "stage", "label": f"{'Installing' if action == 'install' else 'Removing'} {pid}"})
+        r = run(["flatpak", action if action == "install" else "uninstall", "--user", "-y", "--noninteractive", *(["flathub"] if action == "install" else []), pid])
+        ok = r.returncode == 0
+        if ok and action == "install":
+            gtk_theme_for_flatpak()
+    else:
+        if not PKG_RE.match(pid):
+            raise ValueError("not a Debian package name")
+        if os.geteuid() != 0:
+            return admin(f"store-{action}", "debian", pid) or 0
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        if action == "install" and "Candidate: (none)" in run(["apt-cache", "policy", pid]).stdout:
+            run(["apt-get", "update", "-q"], env=env)
+        if action == "remove":
+            sim = run(["apt-get", "-s", "remove", pid], env=env)
+            if sim.returncode != 0:
+                emit({"type": "error", "message": f"{pid}: " + ((sim.stderr or sim.stdout).strip().splitlines() or ["cannot be removed"])[-1][:200]})
+                return 1
+            refused, extra = removal_check(pid, sim.stdout)
+            if refused or extra:
+                emit({"type": "error", "domain": "store-remove", "id": pid, "extra": extra, "protected": refused,
+                      "message": (f"Not removed: {pid} is needed by RIVEN itself ({', '.join(refused[:8])})." if refused else
+                                  f"Not removed: it would also remove {len(extra)} other package(s): {', '.join(extra[:12])}"
+                                  + ("…" if len(extra) > 12 else ""))})
+                return 1
+        emit({"type": "stage", "label": f"{'Installing' if action == 'install' else 'Removing'} {pid}"})
+        r = run(["apt-get", "-y", "-q", "install" if action == "install" else "remove", pid], env=env)
+        ok = r.returncode == 0
+    emit({"type": "ok" if ok else "error", "message": f"{pid} {'installed' if action == 'install' else 'removed'}." if ok
+          else f"{pid}: " + ((r.stderr or r.stdout).strip().splitlines() or ["failed"])[-1][:200]})
+    return 0 if ok else 1
+
+
+# Packages whose removal would break the RIVEN desktop, its kernel or the graphics driver.
+REMOVE_PROTECTED = re.compile(r"^(riven-.*|linux-image-.*|linux-headers-.*|nvidia.*|libnvidia.*|kwin.*|sddm.*|plasma-.*|"
+                              r"kde-cli-tools|kded6|kio|kf6-.*|libkf6.*|qml6?-module-.*|libplasma.*|systemsettings|"
+                              r"powerdevil|polkit-kde-agent-1|xdg-desktop-portal.*|pipewire.*|wireplumber|network-manager|"
+                              r"systemd.*|libsystemd.*|dbus.*|sudo|pkexec|polkitd|grub-.*|shim-.*|snapper|btrfs-progs|"
+                              r"apt|dpkg|libc6|python3|python3-dbus|python3-gi|xwayland|mesa-.*|libgl.*|libegl.*)$")
+
+
+def removal_check(pid, sim_text):
+    """(protected packages that would go, other packages that would go) from `apt-get -s remove`."""
+    gone = sorted({m.group(1).split(":")[0] for m in re.finditer(r"(?m)^Remv (\S+)", sim_text)})
+    protected = [p for p in gone if REMOVE_PROTECTED.match(p)]
+    extra = [p for p in gone if p != pid]
+    return protected, extra
+
+
+# ============================================================================== drivers
+KNOWN = [  # (vendor id, description, package, condition on the lspci line)
+    ("10de", "NVIDIA graphics", "nvidia-driver", r"VGA|3D|Display"),
+    ("14e4", "Broadcom Wi-Fi", "broadcom-sta-dkms", r"Network controller"),
+    ("8086", "Intel Wi-Fi", "firmware-iwlwifi", r"Network controller"),
+    ("10ec", "Realtek network", "firmware-realtek", r"Ethernet|Network"),
+    ("168c", "Qualcomm Atheros Wi-Fi", "firmware-atheros", r"Network"),
+    ("1002", "AMD graphics", "firmware-amd-graphics", r"VGA|Display"),
+]
+
+
+def drivers_scan(lspci_text=None, cpu=None, have=None):
+    live = lspci_text is None
+    lspci_text = lspci_text if lspci_text is not None else run(["lspci", "-nnk"]).stdout
+    cpu = cpu if cpu is not None else Path("/proc/cpuinfo").read_text(errors="replace") if Path("/proc/cpuinfo").exists() else ""
+    out, seen = [], set()
+    blocks = re.split(r"\n(?=\S)", lspci_text)
+    for b in blocks:
+        first = b.splitlines()[0] if b.strip() else ""
+        m = re.search(r"\[([0-9a-f]{4}):([0-9a-f]{4})\]", first)
+        if not m:
+            continue
+        in_use = re.search(r"Kernel driver in use: (\S+)", b)
+        for vid, desc, pkg, cond in KNOWN:
+            if m.group(1) == vid and re.search(cond, first) and pkg not in seen:
+                if vid == "10de" and in_use and in_use.group(1) == "nvidia":
+                    continue
+                seen.add(pkg)
+                out.append({"device": re.sub(r"^\S+\s+", "", first).split(" [")[0][:90], "what": desc, "package": pkg,
+                            "inUse": in_use.group(1) if in_use else "", "recommended": True})
+    vendor = "intel" if "GenuineIntel" in cpu else "amd" if "AuthenticAMD" in cpu else ""
+    if vendor:
+        pkg = "intel-microcode" if vendor == "intel" else "amd64-microcode"
+        out.append({"device": f"{vendor.upper()} processor", "what": "Processor security fixes (microcode)", "package": pkg, "inUse": "", "recommended": True})
+    if live and shutil.which("isenkram-lookup"):
+        for pkg in run(["isenkram-lookup"], timeout=60).stdout.split():
+            if DRIVER_RE.match(pkg) and pkg not in seen:
+                out.append({"device": "detected hardware", "what": "Firmware", "package": pkg, "inUse": "", "recommended": True})
+    have = have if have is not None else installed_debian([d["package"] for d in out])
+    for d in out:
+        d["installed"] = d["package"] in have
+    return out
+
+
+def drivers():
+    emit({"type": "data", "domain": "drivers", "devices": drivers_scan()})
+
+
+def kernel_headers(release=None):
+    """Headers for the kernel that is running (RIVEN's own kernel, not Debian's linux-headers-amd64)."""
+    pkg = "linux-headers-" + (release or os.uname().release)
+    if PKG_RE.match(pkg):
+        pol = run(["apt-cache", "policy", pkg]).stdout
+        if re.search(r"Candidate: (?!\(none\))\S", pol):
+            return pkg
+    return "linux-headers-riven"
+
+
+def drivers_install(pkgs):
+    bad = [p for p in pkgs if not DRIVER_RE.match(p)]
+    if bad:
+        raise ValueError("not a driver or firmware package: " + ", ".join(bad))
+    if os.geteuid() != 0:
+        return admin("drivers-install", *pkgs) or 0
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    emit({"type": "stage", "label": "Downloading the package lists"})
+    run(["apt-get", "update", "-q"], env=env)
+    extra = [kernel_headers()] if any(p.endswith("-dkms") or p == "nvidia-driver" for p in pkgs) else []
+    emit({"type": "stage", "label": "Installing " + ", ".join(pkgs)})
+    r = run(["apt-get", "-y", "-q", "install", *pkgs, *extra], env=env)
+    emit({"type": "ok" if r.returncode == 0 else "error",
+          "message": "Installed. Restart the computer to start using it." if r.returncode == 0 else
+          "Could not install: " + ((r.stderr or r.stdout).strip().splitlines() or ["unknown error"])[-1][:200]})
+    return r.returncode
+
+
+# ============================================================================== netscope
+PORT_NAMES = {80: "web", 443: "web (encrypted)", 53: "DNS", 853: "encrypted DNS", 22: "SSH", 993: "mail", 465: "mail", 587: "mail",
+              5222: "chat", 3478: "calls", 19302: "calls", 27015: "games", 1194: "VPN", 51820: "VPN (WireGuard)", 9001: "Tor", 6881: "torrent"}
+
+
+def split_addr(a):
+    a = a.strip()
+    if a.startswith("["):
+        host, _, port = a[1:].partition("]:")
+    else:
+        host, _, port = a.rpartition(":")
+    host = host.split("%")[0]
+    return host, port
+
+
+def parse_ss(text):
+    """`ss -tupnH` lines -> [{proto, state, local, lport, remote, rport, app, pid}]"""
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        # With a state filter ss leaves out the State column, so find the two address fields instead.
+        addrs = [p for p in parts[1:] if ":" in p and not p.startswith("users:")]
+        if len(parts) < 5 or len(addrs) < 2:
+            continue
+        proto, local, peer = parts[0], addrs[0], addrs[1]
+        state = parts[1] if not parts[1].isdigit() else "ESTAB"
+        m = re.search(r'users:\(\("([^"]+)",pid=(\d+)', line)
+        lh, lp = split_addr(local); rh, rp = split_addr(peer)
+        out.append({"proto": proto, "state": state, "local": lh, "lport": lp, "remote": rh, "rport": rp,
+                    "app": m.group(1) if m else "", "pid": int(m.group(2)) if m else 0})
+    return out
+
+
+def addr_kind(host):
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "other"
+    if ip.is_loopback:
+        return "this computer"
+    if ip.is_private or ip.is_link_local:
+        return "home network"
+    return "internet"
+
+
+def netscope():
+    conns = [c for c in parse_ss(run(["ss", "-tupnH", "state", "established"]).stdout)]
+    listen = parse_ss(run(["ss", "-tulpnH"]).stdout)
+    apps = {}
+    for c in conns:
+        kind = addr_kind(c["remote"])
+        if kind == "this computer":
+            continue
+        name = c["app"] or "system (hidden from your account)"
+        a = apps.setdefault(name, {"app": name, "count": 0, "internet": 0, "local": 0, "remotes": []})
+        a["count"] += 1
+        a["internet" if kind == "internet" else "local"] += 1
+        try:
+            port = int(c["rport"])
+        except ValueError:
+            port = 0
+        if len(a["remotes"]) < 8:
+            a["remotes"].append({"host": c["remote"], "port": port, "what": PORT_NAMES.get(port, ""), "kind": kind, "proto": c["proto"]})
+    open_ports = []
+    for l in listen:
+        if addr_kind(l["local"]) == "this computer":
+            continue
+        open_ports.append({"port": l["lport"], "proto": l["proto"], "app": l["app"] or "system service", "address": l["local"]})
+    emit({"type": "data", "domain": "netscope", "time": int(time.time()), "apps": sorted(apps.values(), key=lambda a: -a["count"]),
+          "listening": open_ports[:40], "total": sum(a["count"] for a in apps.values())})
+
+
+# ============================================================================== VPN
+def vpn_list():
+    out = []
+    for line in run(["nmcli", "-t", "-f", "NAME,TYPE,ACTIVE", "connection", "show"]).stdout.splitlines():
+        parts = re.split(r"(?<!\\):", line)
+        if len(parts) >= 3 and parts[1] in ("vpn", "wireguard"):
+            out.append({"name": parts[0].replace("\\:", ":"), "type": parts[1], "active": parts[2] == "yes"})
+    emit({"type": "data", "domain": "vpn", "connections": out,
+          "openvpn": Path("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name").exists()})
+
+
+def vpn_kind(path):
+    p = Path(path)
+    text = p.read_text(errors="replace")[:20000] if p.is_file() else ""
+    if p.suffix.lower() == ".conf" and re.search(r"(?m)^\s*\[Interface\]", text) and re.search(r"(?m)^\s*PrivateKey\s*=", text):
+        return "wireguard"
+    if p.suffix.lower() in (".ovpn", ".conf") and re.search(r"(?m)^\s*(client|remote)\b", text):
+        return "openvpn"
+    return ""
+
+
+def vpn_import(path):
+    kind = vpn_kind(path)
+    if not kind:
+        raise ValueError("That is not a WireGuard (.conf) or OpenVPN (.ovpn) file.")
+    r = run(["nmcli", "connection", "import", "type", kind, "file", str(path)])
+    ok = r.returncode == 0
+    emit({"type": "ok" if ok else "error", "message": f"VPN added ({'WireGuard' if kind == 'wireguard' else 'OpenVPN'}). Switch it on below." if ok
+          else "Could not add it: " + ((r.stderr or r.stdout).strip().splitlines() or ["unknown error"])[-1][:200]})
+    vpn_list()
+    return 0 if ok else 1
+
+
+def vpn_switch(name, on):
+    r = run(["nmcli", "connection", "up" if on else "down", "id", name], timeout=60)
+    emit({"type": "ok" if r.returncode == 0 else "error",
+          "message": (f"{name} connected." if on else f"{name} disconnected.") if r.returncode == 0
+          else ((r.stderr or r.stdout).strip().splitlines() or ["failed"])[-1][:200]})
+    vpn_list()
+    return r.returncode
+
+
+# ============================================================================== backup to a drive
+BACKUP_CFG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "riven" / "backup.json"
+BACKUP_EXCLUDE = [".cache", ".local/share/Trash", ".local/share/Steam/steamapps", ".var/app/*/cache", ".local/share/flatpak",
+                  "snap/*/common/.cache", ".mozilla/firefox/*/cache2", ".librewolf/*/cache2", ".cache/librewolf", "Vault", ".local/share/riven/move/incoming"]
+
+
+BACKUP_NOLINK_FS = ("vfat", "exfat", "msdos", "fat")
+
+
+def home_size_estimate():
+    """Bytes the home folder backup will roughly need (0 when it can't be measured quickly)."""
+    try:
+        r = subprocess.run(["du", "-sb", *[f"--exclude={e}" for e in BACKUP_EXCLUDE], str(Path.home())],
+                           capture_output=True, text=True, timeout=120)
+        return int(r.stdout.split()[0])
+    except (subprocess.TimeoutExpired, FileNotFoundError, ValueError, IndexError):
+        return 0
+
+
+def backup_cfg():
+    try:
+        return json.loads(BACKUP_CFG.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def backup_drives():
+    """Removable and external drives mounted for you (/media/USER, /run/media/USER)."""
+    user = os.environ.get("USER") or Path.home().name
+    out = []
+    for base in (Path("/media") / user, Path("/run/media") / user):
+        if not base.is_dir():
+            continue
+        for mp in sorted(base.iterdir()):
+            if os.path.ismount(mp):
+                st = os.statvfs(mp)
+                out.append({"mount": str(mp), "label": mp.name, "free": st.f_bavail * st.f_frsize, "total": st.f_blocks * st.f_frsize,
+                            "hasBackups": (mp / "RIVEN Backups").is_dir()})
+    return out
+
+
+def backup_status():
+    cfg = backup_cfg()
+    drives = backup_drives()
+    target = next((d for d in drives if d["label"] == cfg.get("label")), None)
+    timer = run(["systemctl", "--user", "is-enabled", "riven-backup.timer"]).stdout.strip() == "enabled"
+    emit({"type": "data", "domain": "backup", "drives": drives, "label": cfg.get("label", ""), "connected": target is not None,
+          "last": cfg.get("last", 0), "lastSize": cfg.get("lastSize", 0), "scheduled": timer})
+
+
+def backup_set(label):
+    if not re.fullmatch(r"[^/\x00]{1,120}", label or ""):
+        raise ValueError("not a drive name")
+    cfg = backup_cfg(); cfg["label"] = label
+    BACKUP_CFG.parent.mkdir(parents=True, exist_ok=True)
+    BACKUP_CFG.write_text(json.dumps(cfg))
+    emit({"type": "ok", "message": f"Backups go to {label}."})
+    backup_status()
+
+
+def backup_run(quiet=False):
+    cfg = backup_cfg()
+    target = next((d for d in backup_drives() if d["label"] == cfg.get("label")), None)
+    if not target:
+        if quiet:
+            return 0               # scheduled run without the drive: nothing to do
+        raise ValueError("Plug in your backup drive first.")
+    if not shutil.which("rsync"):
+        raise ValueError("rsync is missing: install it with the App Store (package rsync).")
+    host = re.sub(r"[^A-Za-z0-9._-]", "-", os.uname().nodename) or "riven"
+    root = Path(target["mount"]) / "RIVEN Backups" / host
+    root.mkdir(parents=True, exist_ok=True)
+    prev = sorted([p for p in root.iterdir() if re.fullmatch(r"\d{4}-\d{2}-\d{2}_\d{6}", p.name)])
+    dest = root / time.strftime("%Y-%m-%d_%H%M%S")
+    fstype = run(["findmnt", "-no", "FSTYPE", "--target", target["mount"]]).stdout.strip().lower()
+    nolinks = fstype in BACKUP_NOLINK_FS
+    keep = 3 if nolinks else 10
+    warning = ""
+    if nolinks:
+        warning = (f"{target['label']} uses {fstype or 'FAT'}, which can't share unchanged files between backups: "
+                   f"every backup is a full copy, so only the last {keep} are kept. Formatting the drive as ext4 or "
+                   "Btrfs makes backups much smaller.")
+        emit({"type": "warning", "message": warning})
+    need = home_size_estimate() if (not prev or nolinks) else 0
+    st = os.statvfs(target["mount"])
+    free = st.f_bavail * st.f_frsize
+    if need and need > free:
+        raise ValueError(f"Not enough space on {target['label']}: about {need / 1024**3:.1f} GB needed, "
+                         f"{free / 1024**3:.1f} GB free.")
+    if free < 200 * 1024**2:
+        raise ValueError(f"{target['label']} is almost full ({free / 1024**2:.0f} MB free).")
+    emit({"type": "stage", "label": f"Backing up to {target['label']}"})
+    cmd = ["rsync", "-a", "--info=progress2", "--no-inc-recursive", "--partial"]
+    if nolinks:
+        cmd = ["rsync", "-rt", "--modify-window=2", "--info=progress2", "--no-inc-recursive", "--partial"]
+    cmd += [f"--exclude={e}" for e in BACKUP_EXCLUDE]
+    if prev and not nolinks:
+        cmd.append(f"--link-dest={prev[-1]}")   # unchanged files: hard links, so every backup is complete but small
+    cmd += [str(Path.home()) + "/", str(dest)]
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        m = re.search(r"(\d+)%", line)
+        if m:
+            emit({"type": "stage", "label": f"Backing up to {target['label']}: {m.group(1)} %"})
+    p.wait()
+    if p.returncode not in (0, 23, 24):         # 23/24: some files vanished or were unreadable, still a backup
+        raise ValueError("The backup stopped: " + (p.stderr.read().strip().splitlines() or ["rsync failed"])[-1][:200])
+    size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file() and f.stat().st_nlink == 1) if dest.exists() else 0
+    for old in prev[:-(keep - 1)]:               # keep the last 10 (3 on FAT/exFAT: full copies)
+        shutil.rmtree(old, ignore_errors=True)
+    cfg["last"] = int(time.time()); cfg["lastSize"] = size
+    BACKUP_CFG.write_text(json.dumps(cfg))
+    emit({"type": "ok", "message": f"Backed up to {target['label']} ({size / 1024**2:.0f} MB new).", "warning": warning})
+    if not quiet:
+        backup_status()
+    return 0
+
+
+def backup_schedule(on):
+    unit = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "systemd" / "user"
+    unit.mkdir(parents=True, exist_ok=True)
+    (unit / "riven-backup.service").write_text("[Unit]\nDescription=RIVEN backup to your drive (if it is plugged in)\n\n"
+                                              "[Service]\nType=oneshot\nNice=10\nIOSchedulingClass=idle\n"
+                                              f"ExecStart={SELF} --json backup-run --quiet\n")
+    (unit / "riven-backup.timer").write_text("[Unit]\nDescription=Daily RIVEN backup\n\n[Timer]\nOnCalendar=*-*-* 20:00\nPersistent=true\n\n"
+                                            "[Install]\nWantedBy=timers.target\n")
+    run(["systemctl", "--user", "daemon-reload"])
+    run(["systemctl", "--user", "enable" if on else "disable", "--now", "riven-backup.timer"])
+    emit({"type": "ok", "message": "Daily backup at 8 pm when the drive is plugged in." if on else "Daily backup off."})
+    backup_status()
+
+
+# ============================================================================== doctor
+def check(cid, title, status, detail, fix="", fixLabel=""):
+    return {"id": cid, "title": title, "status": status, "detail": detail, "fix": fix, "fixLabel": fixLabel}
+
+
+def drive_health(dev, info=None):
+    """'ok', 'failing', 'skip' (removable) or 'unknown' for one disk, from udisks (no password) or smartctl (root)."""
+    info = info or (lambda *a: run(["udisksctl", "info", *a]).stdout)
+    block = info("-b", f"/dev/{dev}")
+    m = re.search(r"^\s*Drive:\s+'?/org/freedesktop/UDisks2/drives/([^'\s]+)'?", block, re.M)
+    if not m:
+        return "unknown"
+    drive = info("-d", m.group(1))
+    if re.search(r"^\s*Removable:\s+true", drive, re.M):
+        return "skip"
+    if re.search(r"^\s*SmartFailing:\s+true", drive, re.M):
+        return "failing"
+    warn = re.search(r"^\s*SmartCriticalWarning:[ \t]*(.*)$", drive, re.M)
+    if warn and warn.group(1).strip() not in ("", "[]"):
+        return "failing"
+    if dev.startswith("nvme") and warn and re.search(r"^\s*SmartUpdated:\s+[1-9]", drive, re.M):
+        return "ok"
+    if re.search(r"^\s*SmartSupported:\s+true", drive, re.M) and re.search(r"^\s*SmartEnabled:\s+true", drive, re.M) \
+            and re.search(r"^\s*SmartFailing:\s+false", drive, re.M):
+        return "ok"
+    if os.geteuid() == 0 and shutil.which("smartctl"):
+        try:
+            j = json.loads(run(["smartctl", "-H", "-j", f"/dev/{dev}"], timeout=30).stdout or "{}")
+            passed = j.get("smart_status", {}).get("passed")
+            if passed is not None:
+                return "ok" if passed else "failing"
+        except (ValueError, AttributeError, subprocess.TimeoutExpired):
+            pass
+    return "unknown"
+
+
+def disk_health_check(status_text=None, health=drive_health):
+    title = "Disk health"
+    if status_text is None:
+        if not shutil.which("udisksctl"):
+            return check("smart", title, "warn", "Couldn't check disk health (udisks is not installed)")
+        r = run(["udisksctl", "status"])
+        if r.returncode != 0:
+            return check("smart", title, "warn", "Couldn't check disk health (udisks did not answer)")
+        status_text = r.stdout
+    devs = list(dict.fromkeys(re.findall(r"\s(sd[a-z]+|nvme\d+n\d+|vd[a-z]+|mmcblk\d+)\s*$", status_text, re.M)))
+    res = {d: health(d) for d in devs}
+    failing = [d for d, s in res.items() if s == "failing"]
+    unknown = [d for d, s in res.items() if s == "unknown"]
+    good = [d for d, s in res.items() if s == "ok"]
+    if failing:
+        return check("smart", title, "bad", "Disk " + ", ".join(failing) + " reports it is failing: back up now")
+    if unknown or not good:
+        return check("smart", title, "warn", "Couldn't check disk health" + (" for " + ", ".join(unknown) if unknown else "")
+                     + (" (no problems reported by " + ", ".join(good) + ")" if good else ""))
+    return check("smart", title, "ok", "No disk reports problems")
+
+
+def doctor_checks():
+    out = []
+    for mp, name in (("/", "System disk"), (str(Path.home()), "Your files")):
+        try:
+            st = os.statvfs(mp)
+            free = st.f_bavail * st.f_frsize; total = st.f_blocks * st.f_frsize
+            pct = free / total * 100 if total else 100
+            gb = free / 1024**3
+            out.append(check(f"space-{name}", f"{name}: free space", "ok" if pct > 12 else "warn" if pct > 5 else "bad",
+                             f"{gb:.1f} GB free ({pct:.0f} %)", "" if pct > 12 else "clean-space", "Free up space"))
+        except OSError:
+            pass
+        try:
+            if mp == "/" and os.stat("/").st_dev == os.stat(str(Path.home())).st_dev:
+                break                                   # home is on the system disk: one row is enough
+        except OSError:
+            break                                       # home folder missing: nothing more to check
+    out.append(disk_health_check())
+    failed = [l.split()[0] for l in run(["systemctl", "--failed", "--plain", "--no-legend"]).stdout.splitlines() if l.strip()]
+    out.append(check("services", "Background services", "warn" if failed else "ok",
+                     ("Not running: " + ", ".join(failed[:5])) if failed else "All running", "failed-services" if failed else "", "Try to restart them"))
+    for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+        try:
+            full = int((bat / "energy_full").read_text()); design = int((bat / "energy_full_design").read_text())
+            health = full / design * 100 if design else 100
+            out.append(check("battery", "Battery health", "ok" if health > 70 else "warn",
+                             f"{health:.0f} % of its original capacity" + ("" if health > 70 else ": it will not last as long as it used to")))
+        except (OSError, ValueError):
+            pass
+    try:
+        upd = json.loads((CACHE.parent / "updates.json").read_text())
+        age = (time.time() - upd["time"]) / 86400
+        st = "bad" if upd.get("security") else "warn" if upd["count"] else "ok"
+        out.append(check("updates", "Updates", st if age < 7 else "warn",
+                         (f"{upd['count']} updates waiting" + (f", {upd['security']} for security" if upd.get("security") else "") if upd["count"] else "Up to date")
+                         + (f" (checked {age:.0f} days ago)" if age >= 1 else ""), "page:updates" if upd["count"] or age >= 7 else "", "Open Update Center"))
+    except (OSError, ValueError, KeyError):
+        out.append(check("updates", "Updates", "warn", "Not checked yet", "page:updates", "Check now"))
+    fw = run(["systemctl", "is-active", "riven-firewall.service"]).stdout.strip() == "active"
+    out.append(check("firewall", "Firewall", "ok" if fw else "warn", "Blocking incoming connections" if fw else "Off", "" if fw else "page:privacy", "Turn on"))
+    try:
+        last = json.loads((Path.home() / ".local/state/riven/security/last-scan.json").read_text())
+        days = (time.time() - float(last.get("time", 0))) / 86400
+        n = len(last.get("findings", []))
+        out.append(check("scan", "Malware scan", "bad" if n else "ok" if days < 14 else "warn",
+                         f"{n} threats found in the last scan" if n else f"Last scan {days:.0f} days ago: clean", "page:security", "Open Security Center"))
+    except (OSError, ValueError):
+        out.append(check("scan", "Malware scan", "warn", "Never scanned", "page:security", "Scan now"))
+    temps = []
+    for z in Path("/sys/class/thermal").glob("thermal_zone*"):
+        try:
+            temps.append(int((z / "temp").read_text()) / 1000)
+        except (OSError, ValueError):
+            pass
+    if temps:
+        t = max(temps)
+        out.append(check("temp", "Temperature", "ok" if t < 85 else "warn", f"Hottest sensor {t:.0f} °C" + ("" if t < 85 else ": check the fans and air vents")))
+    try:
+        mem = dict(re.findall(r"^(\w+):\s+(\d+)", Path("/proc/meminfo").read_text(), re.M))
+        avail = int(mem["MemAvailable"]) / int(mem["MemTotal"]) * 100
+        out.append(check("memory", "Memory", "ok" if avail > 15 else "warn", f"{avail:.0f} % free" + ("" if avail > 15 else ": close apps you are not using")))
+    except (OSError, KeyError, ValueError):
+        pass
+    return out
+
+
+def doctor():
+    checks = doctor_checks()
+    score = round(100 * sum(1 if c["status"] == "ok" else 0.5 if c["status"] == "warn" else 0 for c in checks) / max(len(checks), 1))
+    emit({"type": "data", "domain": "doctor", "checks": checks, "score": score})
+
+
+def doctor_fix(fid):
+    if fid == "clean-space":
+        if os.geteuid() != 0:
+            freed_user = 0
+            trash = Path.home() / ".local/share/Trash"
+            for d in (Path.home() / ".cache/thumbnails", trash / "files"):
+                if d.exists():
+                    freed_user += sum(f.lstat().st_size for f in d.rglob("*") if f.is_file() and not f.is_symlink())
+            shutil.rmtree(Path.home() / ".cache/thumbnails", ignore_errors=True)
+            try:
+                emptied = bool(shutil.which("ktrash6")) and run(["ktrash6", "--empty"], timeout=120).returncode == 0
+            except subprocess.TimeoutExpired:
+                emptied = False
+            if not emptied:
+                for sub_ in ("files", "info", "expunged"):        # files and info must stay in step
+                    shutil.rmtree(trash / sub_, ignore_errors=True)
+                try:
+                    (trash / "directorysizes").unlink()
+                except OSError:
+                    pass
+            if shutil.which("flatpak"):
+                run(["flatpak", "uninstall", "--user", "--unused", "-y", "--noninteractive"])
+            emit({"type": "stage", "label": f"Emptied the trash and thumbnails ({freed_user / 1024**2:.0f} MB)"})
+            return admin("doctor-fix", "clean-space") or 0
+        run(["apt-get", "clean"]); run(["apt-get", "-y", "autoremove", "--purge"], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+        run(["journalctl", "--vacuum-size=200M"])
+        if shutil.which("flatpak"):
+            run(["flatpak", "uninstall", "--system", "--unused", "-y", "--noninteractive"])
+        emit({"type": "ok", "message": "Cleaned: package cache, old packages, old logs and unused runtimes."})
+        return 0
+    if fid == "failed-services":
+        if os.geteuid() != 0:
+            return admin("doctor-fix", "failed-services") or 0
+        failed = [l.split()[0] for l in run(["systemctl", "--failed", "--plain", "--no-legend"]).stdout.splitlines() if l.strip()]
+        for u in failed:
+            if re.fullmatch(r"[A-Za-z0-9@._-]+\.(service|mount|socket|timer)", u):
+                run(["systemctl", "reset-failed", u]); run(["systemctl", "restart", u])
+        still = [l.split()[0] for l in run(["systemctl", "--failed", "--plain", "--no-legend"]).stdout.splitlines() if l.strip()]
+        emit({"type": "ok" if not still else "error", "message": "All services run again." if not still else "Still not running: " + ", ".join(still[:5])})
+        return 0
+    raise ValueError("unknown fix")
+
+
+def admin_verb(args):
+    """Only these run through pkexec; everything else reads your own files and must not run as root."""
+    c = args.cmd
+    if c in ("updates-apply", "drivers-install"):
+        return True
+    if c in ("store-install", "store-remove"):
+        return args.source == "debian"
+    if c == "doctor-fix":
+        return args.fix in ("clean-space", "failed-services")
+    return False
+
+
+def main(argv=None):
+    global JSON
+    ap = argparse.ArgumentParser(prog="riven-system")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for c in ("updates-check", "updates-apply", "drivers", "doctor", "netscope"):
+        sub.add_parser(c)
+    sub.add_parser("store-search").add_argument("query")
+    sub.add_parser("store-library")
+    for c in ("store-install", "store-remove"):
+        p = sub.add_parser(c); p.add_argument("source", choices=["debian", "flathub"]); p.add_argument("id")
+    sub.add_parser("drivers-install").add_argument("packages", nargs="+")
+    sub.add_parser("doctor-fix").add_argument("fix")
+    sub.add_parser("vpn-list")
+    sub.add_parser("backup-status")
+    sub.add_parser("backup-set").add_argument("label")
+    sub.add_parser("backup-run").add_argument("--quiet", action="store_true")
+    sub.add_parser("backup-schedule").add_argument("state", choices=["on", "off"])
+    sub.add_parser("vpn-import").add_argument("file")
+    v = sub.add_parser("vpn-switch"); v.add_argument("name"); v.add_argument("state", choices=["on", "off"])
+    args = ap.parse_args(argv)
+    JSON = args.json
+    if os.environ.get("PKEXEC_UID") and not admin_verb(args):
+        emit({"type": "error", "message": f"'{args.cmd}' must not run as administrator."})
+        return 2
+    try:
+        c = args.cmd
+        if c == "updates-check": updates_check()
+        elif c == "updates-apply": return updates_apply()
+        elif c == "store-search": store_search(args.query)
+        elif c == "store-library": store_library()
+        elif c in ("store-install", "store-remove"): return store_change(c.split("-")[1], args.source, args.id)
+        elif c == "drivers": drivers()
+        elif c == "drivers-install": return drivers_install(args.packages)
+        elif c == "doctor": doctor()
+        elif c == "netscope": netscope()
+        elif c == "vpn-list": vpn_list()
+        elif c == "backup-status": backup_status()
+        elif c == "backup-set": backup_set(args.label)
+        elif c == "backup-run": return backup_run(args.quiet)
+        elif c == "backup-schedule": backup_schedule(args.state == "on")
+        elif c == "vpn-import": return vpn_import(args.file)
+        elif c == "vpn-switch": return vpn_switch(args.name, args.state == "on")
+        elif c == "doctor-fix": return doctor_fix(args.fix)
+    except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+        emit({"type": "error", "message": str(e)})
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

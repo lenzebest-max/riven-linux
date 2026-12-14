@@ -1,0 +1,2498 @@
+#!/usr/bin/python3
+"""riven-move: RIVEN Move. Brings files, browser data, passwords, apps, Wi-Fi and settings from
+Windows, macOS or another Linux into this account.
+
+  riven-move sources                         other systems on this computer's disks and drives
+  riven-move mount DEVICE                    open (read-only) a partition listed by `sources`
+  riven-move inspect --root HOME [--os OS] [--system ROOT]
+                                             what can be moved from that home folder
+  riven-move apply --root HOME --os OS --items ID,ID [--link ID,ID] [--apps ID,ID] [--flathub] [--system ROOT]
+                                             move it (never overwrites: a clash is kept as "name (from OS)");
+                                             --link: folders left on Windows and linked (read-only), not copied.
+                                             Nothing is copied when it does not fit (free space minus a reserve
+                                             of max(5 GB, 10 %)); copying stops when free space runs low (D-039)
+  riven-move serve [--port 47800]            receive from another computer on the home network;
+                                             reads {"cmd": "plan"|"cancel"} lines on stdin
+  riven-move install-apps --apps ID,ID [--flathub]   install catalog apps (used by Welcome)
+  riven-move selftest                        fake Windows/macOS/Linux homes moved into a temporary home
+With --json every message is one JSON object per line. Runs as you; the two administrator
+actions (installing apps from Debian, opening the receiving port) go through riven-move-root.
+"""
+import sys; sys.dont_write_bytecode = True
+import hashlib
+import argparse, base64, configparser, csv, ctypes, ctypes.util, datetime, hmac, html, io, ipaddress, json, os, re
+import secrets, shutil, socket, sqlite3, subprocess, tarfile, tempfile, threading, time, urllib.parse, uuid
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+SHARE = Path(os.environ.get("RIVEN_MOVE_SHARE", "/usr/share/riven/move"))
+ROOT_HELPER = "/usr/lib/riven/riven-move-root"
+PORT = 47800
+JSON = False
+_out_lock = threading.Lock()
+OS_NAMES = {"windows": "Windows", "mac": "macOS", "linux": "Linux", "folder": "the folder"}
+
+
+def emit(obj):
+    with _out_lock:
+        if JSON:
+            sys.stdout.write(json.dumps(obj) + "\n")
+        else:
+            t = obj.get("type")
+            msg = obj.get("message") or obj.get("label") or ""
+            if t == "item":
+                msg = f'{obj["id"]:22} {obj["label"]}  {human(obj.get("bytes", 0))}'
+            elif t == "progress":
+                msg = f'  {obj.get("done", 0)}/{obj.get("total", 0)} {obj.get("file", "")}'
+            if msg:
+                sys.stdout.write(f"[{t}] {msg}\n")
+        sys.stdout.flush()
+
+
+def human(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+class MoveError(Exception):
+    pass
+
+
+# ============================================================================== catalog
+# kind: dir (copy the folder) | file | glob (pattern) | bookmarks (Chromium "Bookmarks" files under a
+# browser folder, at most two levels down). Linux paths starting with @ are XDG folder names.
+FIREFOX = {"windows": ["AppData/Roaming/Mozilla/Firefox"], "mac": ["Library/Application Support/Firefox"],
+           "linux": [".mozilla/firefox", "snap/firefox/common/.mozilla/firefox", ".var/app/org.mozilla.firefox/.mozilla/firefox"]}
+THUNDERBIRD = {"windows": ["AppData/Roaming/Thunderbird"], "mac": ["Library/Thunderbird"],
+               "linux": [".thunderbird", ".var/app/org.mozilla.Thunderbird/.thunderbird", "snap/thunderbird/common/.thunderbird"]}
+CHROMIUM = {
+    "windows": ["AppData/Local/Google/Chrome/User Data", "AppData/Local/Microsoft/Edge/User Data",
+                "AppData/Local/BraveSoftware/Brave-Browser/User Data", "AppData/Local/Vivaldi/User Data",
+                "AppData/Roaming/Opera Software/Opera Stable", "AppData/Local/Chromium/User Data"],
+    "mac": ["Library/Application Support/Google/Chrome", "Library/Application Support/Microsoft Edge",
+            "Library/Application Support/BraveSoftware/Brave-Browser", "Library/Application Support/Vivaldi",
+            "Library/Application Support/com.operasoftware.Opera", "Library/Application Support/Chromium"],
+    "linux": [".config/google-chrome", ".config/microsoft-edge", ".config/BraveSoftware/Brave-Browser",
+              ".config/vivaldi", ".config/opera", ".config/chromium"],
+}
+BROWSER_NAMES = [("Google/Chrome", "Chrome"), ("google-chrome", "Chrome"), ("Edge", "Edge"), ("microsoft-edge", "Edge"),
+                 ("Brave", "Brave"), ("Vivaldi", "Vivaldi"), ("vivaldi", "Vivaldi"), ("Opera", "Opera"), ("opera", "Opera"),
+                 ("Chromium", "Chromium"), ("chromium", "Chromium")]
+
+ITEMS = [
+    {"id": "files.desktop", "group": "files", "label": "Desktop", "src": {"windows": ["Desktop"], "mac": ["Desktop"], "linux": ["@DESKTOP"], "folder": []}, "dest": "@DESKTOP"},
+    {"id": "files.documents", "group": "files", "label": "Documents", "src": {"windows": ["Documents"], "mac": ["Documents"], "linux": ["@DOCUMENTS"]}, "dest": "@DOCUMENTS"},
+    {"id": "files.downloads", "group": "files", "label": "Downloads", "src": {"windows": ["Downloads"], "mac": ["Downloads"], "linux": ["@DOWNLOAD"]}, "dest": "@DOWNLOAD"},
+    {"id": "files.pictures", "group": "files", "label": "Pictures", "src": {"windows": ["Pictures"], "mac": ["Pictures"], "linux": ["@PICTURES"]}, "dest": "@PICTURES"},
+    {"id": "files.music", "group": "files", "label": "Music", "src": {"windows": ["Music"], "mac": ["Music"], "linux": ["@MUSIC"]}, "dest": "@MUSIC"},
+    {"id": "files.videos", "group": "files", "label": "Videos", "src": {"windows": ["Videos"], "mac": ["Movies"], "linux": ["@VIDEOS"]}, "dest": "@VIDEOS"},
+    {"id": "files.onedrive", "group": "files", "label": "OneDrive folder", "detail": "Files that were kept on this computer (online-only files are not on the disk)",
+     "src": {"windows": ["OneDrive"]}, "dest": "OneDrive"},
+    {"id": "files.savedgames", "group": "files", "label": "Saved Games", "detail": "Local saves only. Some games use cloud saves or a different location.", "src": {"windows": ["Saved Games"]}, "dest": "Saved Games"},
+    {"id": "files.contacts", "group": "files", "label": "Contacts", "src": {"windows": ["Contacts"]}, "dest": "Contacts"},
+    {"id": "files.favorites", "group": "files", "label": "Favorites", "src": {"windows": ["Favorites"]}, "dest": "Favorites"},
+    {"id": "files.models", "group": "files", "label": "3D Objects", "src": {"windows": ["3D Objects"]}, "dest": "3D Objects"},
+    {"id": "files.projects", "group": "files", "label": "Projects", "src": {"windows": ["Projects"], "linux": ["Projects"], "mac": ["Projects"]}, "dest": "Projects"},
+    {"id": "files.dropbox", "group": "files", "label": "Dropbox", "detail": "Only files stored locally", "src": {"windows": ["Dropbox"], "linux": ["Dropbox"], "mac": ["Dropbox"]}, "dest": "Dropbox"},
+    {"id": "files.gdrive", "group": "files", "label": "Google Drive", "detail": "Only files stored locally", "src": {"windows": ["Google Drive"], "mac": ["Google Drive"]}, "dest": "Google Drive"},
+    {"id": "files.workcloud", "group": "files", "label": "OneDrive work and school folders", "detail": "Local copies, kept separate for each account", "src": {}, "dest": "OneDrive accounts"},
+    {"id": "files.loose", "group": "files", "label": "Loose documents and media", "detail": "Files saved directly in your Windows user folder", "src": {"windows": ["."]}, "kind": "glob",
+     "pattern": r"(?i)^[^.].*\.(?:txt|md|pdf|docx?|xlsx?|pptx?|od[stp]|rtf|jpe?g|png|gif|webp|heic|tiff?|svg|mp3|wav|flac|ogg|mp4|mkv|avi|mov|webm|m4[av])$", "dest": "From Windows"},
+    {"id": "files.folder", "group": "files", "label": "Everything in this folder", "src": {"folder": ["."]}, "dest": "@DOCUMENTS"},
+    {"id": "browser.firefox", "group": "browser", "label": "Firefox",
+     "detail": "Passwords, bookmarks, history, open tabs, add-ons and the sites you are signed in to", "src": FIREFOX, "handler": "firefox"},
+    {"id": "browser.chromium", "group": "browser", "label": "Chrome, Edge and Brave bookmarks",
+     "detail": "Added to LibreWolf. Sign in to the browser itself to sync everything else", "src": CHROMIUM, "kind": "bookmarks", "handler": "bookmarks"},
+    {"id": "passwords.export", "group": "passwords", "label": "Passwords exported from Chrome, Edge or Brave",
+     "detail": "Imported into LibreWolf, then the export file is wiped",
+     "src": {"windows": ["Downloads", "Desktop", "Documents"], "mac": ["Downloads", "Desktop", "Documents"], "linux": ["@DOWNLOAD", "@DESKTOP", "@DOCUMENTS"]},
+     "kind": "glob", "pattern": r"(?i).*passwords?.*\.csv$", "handler": "passwords"},
+    {"id": "mail.thunderbird", "group": "browser", "label": "Thunderbird mail", "detail": "Accounts, mail, address books and settings",
+     "src": THUNDERBIRD, "handler": "thunderbird"},
+    {"id": "settings.wifi", "group": "settings", "label": "Wi-Fi networks and passwords", "detail": "From Windows, when moving over the network",
+     "src": {"windows": ["_riven/wifi"]}, "handler": "wifi", "network_only": True},
+    {"id": "settings.ssh", "group": "settings", "label": "SSH keys", "src": {"windows": [".ssh"], "mac": [".ssh"], "linux": [".ssh"]}, "handler": "ssh"},
+    {"id": "settings.git", "group": "settings", "label": "Git settings", "src": {"windows": [".gitconfig"], "mac": [".gitconfig"], "linux": [".gitconfig"]}, "kind": "file", "handler": "git"},
+    {"id": "settings.fonts", "group": "settings", "label": "Fonts you installed",
+     "src": {"windows": ["AppData/Local/Microsoft/Windows/Fonts"], "mac": ["Library/Fonts"], "linux": [".local/share/fonts", ".fonts"]}, "handler": "fonts"},
+    {"id": "settings.wallpaper", "group": "settings", "label": "Wallpaper",
+     "src": {"windows": ["AppData/Roaming/Microsoft/Windows/Themes/TranscodedWallpaper"]}, "kind": "file", "handler": "wallpaper"},
+    {"id": "settings.vscode", "group": "settings", "label": "VS Code settings",
+     "src": {"windows": ["AppData/Roaming/Code/User"], "mac": ["Library/Application Support/Code/User"], "linux": [".config/Code/User"]}, "handler": "vscode"},
+]
+ITEM_BY_ID = {i["id"]: i for i in ITEMS}
+# Never copied out of browser profiles (caches, crash data, locks, platform-specific files)
+PROFILE_SKIP = {"cache2", "startupCache", "crashes", "minidumps", "datareporting", "saved-telemetry-pings", "Crash Reports",
+                "Pending Pings", "shader-cache", "safebrowsing", "lock", ".parentlock", "parent.lock", "jumpListCache", "OfflineCache",
+                "thumbnails", "GPUCache", "Code Cache", "Cache"}
+FILE_SKIP = re.compile(r"(?i)^(desktop\.ini|thumbs\.db|\.ds_store|\._.*|\$recycle\.bin|ntuser\.dat.*|~\$.*|\.localized)$")
+XDG_DEFAULTS = {"DESKTOP": "Desktop", "DOCUMENTS": "Documents", "DOWNLOAD": "Downloads", "PICTURES": "Pictures",
+                "MUSIC": "Music", "VIDEOS": "Videos", "TEMPLATES": "Templates", "PUBLICSHARE": "Public"}
+
+
+def store_entries(filename):
+    # Only the bundled Store catalog supplies installation targets, never the source PC.
+    path = SHARE.parent / "store" / filename
+    if not path.is_file() and len(Path(__file__).resolve().parents) > 4 and SHARE.resolve() == Path(__file__).resolve().parents[2] / "share/riven/move":
+        path = Path(__file__).resolve().parents[4] / "store" / filename
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def load_apps():
+    apps = json.loads((SHARE / "apps.json").read_text())["apps"]
+    known = {a["name"].casefold() for a in apps}
+    targets = {next(iter(a["install"].values())) for a in apps}
+    exclude = {"Ghidra", "Cutter", "Termius", "OpenRA", "Ente Auth", "RustDesk", "Sunshine"}
+    for a in store_entries("windows-apps.json"):
+        name, target = a["windows"], a["id"]
+        if (a["source"] != "flathub" or name in exclude or name.casefold() in known or target in targets
+                or not re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){2,}", target)):
+            continue
+        notes = []
+        if a.get("unofficial"):
+            notes.append("Community client, not published by the original developer.")
+        if a.get("sendsData"):
+            notes.append("May send data to its provider.")
+        apps.append({"id": "store." + target, "name": name,
+                     "match": ["^" + re.escape(name) + r"(?:\.app)?$", "^" + re.escape(target) + "$"],
+                     "install": {"flatpak": target}, "default": False, "kind": a["category"],
+                     "unofficial": bool(a.get("unofficial")), "note": " ".join(notes)})
+        targets.add(target)
+    return apps
+
+
+def xdg_dirs(home):
+    """XDG folder names of a Linux home (localised names like 'Dokumente' come from user-dirs.dirs)."""
+    out = dict(XDG_DEFAULTS)
+    try:
+        for line in (Path(home) / ".config/user-dirs.dirs").read_text().splitlines():
+            m = re.match(r'XDG_(\w+)_DIR="\$HOME/([^"]*)"', line.strip())
+            if m and m.group(2) and ".." not in m.group(2):
+                out[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return out
+
+
+def resolve_rel(rel, xdg):
+    return xdg.get(rel[1:], rel[1:]) if rel.startswith("@") else rel
+
+
+def safe_rel(rel):
+    """A relative path inside the home: no absolute paths, no '..'."""
+    p = Path(rel)
+    return not p.is_absolute() and ".." not in p.parts and not rel.startswith(("/", "\\")) and ":" not in rel
+
+
+# ============================================================================== guessing and sizes
+def guess_os(home):
+    h = Path(home)
+    if (h / "AppData").is_dir() or (h / "NTUSER.DAT").exists():
+        return "windows"
+    if (h / "Library/Preferences").is_dir() or (h / "Library/Application Support").is_dir():
+        return "mac"
+    if any((h / n).exists() for n in (".config", ".bashrc", ".profile", ".local")):
+        return "linux"
+    return "folder"
+
+
+
+# ============================================================================== room on this computer (D-039)
+# RIVEN Move never fills the disk (2026-12-09: 25 GB of Windows Desktop + Documents were copied into a 29.5 GB
+# RIVEN; at 100 % NetworkManager could not save Wi-Fi and journald stopped). Before copying, the plan is
+# measured against the free space of the target filesystem minus a reserve; while copying, the move stops
+# as soon as free space would fall below that reserve. Big things (disk images, ROMs, archives over 1 GB,
+# game folders, any file over 4 GB) are linked to Windows instead of copied whenever the source can be
+# linked (a fixed Windows partition, mounted read-only for good by riven-move-root link-mount).
+GiB = 1024 ** 3
+RESERVE_MIN = 5 * GiB            # always left free: max(5 GB, 10 % of the filesystem)
+RESERVE_SHARE = 0.10
+OVERHEAD = 1.05                  # Btrfs metadata, partly filled blocks: count 5 % more ...
+PER_FILE = 4096                  # ... and one block per file
+SCAN_SECONDS = 60
+LINK_BASE = "/mnt/windows"       # persistent read-only Windows mounts (riven-move-root link-mount)
+IMAGE_EXT = {".iso", ".img", ".vhd", ".vhdx", ".vmdk", ".vdi", ".qcow2", ".wim", ".esd", ".dmg", ".bin", ".cue"}
+ROM_EXT = {".nsp", ".nsz", ".xci", ".xcz", ".wbfs", ".rvz", ".gcm", ".cia", ".3ds", ".nds", ".gba", ".gbc", ".sfc",
+           ".smc", ".n64", ".z64", ".v64", ".chd", ".cso", ".pbp", ".rom"}
+ARCHIVE_EXT = {".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".txz", ".bz2", ".zst"}
+ARCHIVE_BIG = 1 * GiB
+FILE_BIG = 4 * GiB
+FOLDER_BIG = 1 * GiB
+GAME_DIR = re.compile(r"(?i)^(steamapps|steamlibrary|steam library|epic games|gog games|riot games|ea games|ubisoft game launcher"
+                      r"|games?|.*[ _-]games?|roms?|.*roms|emulators?|switchgames|switchroms|xboxgames)$")
+
+
+class SpaceLow(MoveError):
+    pass
+
+
+def big_file(name, size):
+    """Why a file is linked rather than copied ('' = copy it)."""
+    ext = os.path.splitext(name.lower())[1]
+    if ext in IMAGE_EXT and size >= 64 * 1024 * 1024:
+        return "disk image"
+    if ext in ROM_EXT and size >= 16 * 1024 * 1024:
+        return "game file"
+    if ext in ARCHIVE_EXT and size >= ARCHIVE_BIG:
+        return "archive over 1 GB"
+    if size >= FILE_BIG:
+        return "file over 4 GB"
+    return ""
+
+
+def big_folder(name, size):
+    return "game folder" if size >= FOLDER_BIG and GAME_DIR.match(name) else ""
+
+
+def scan_tree(path, skip=frozenset(), limit_seconds=SCAN_SECONDS):
+    """Size of a folder (or file) as RIVEN Move counts it, and the big things in it:
+    {"bytes", "files", "big": [{"path", "bytes", "files", "why"}], "partial"}. Big folders are not looked into further."""
+    deadline = time.monotonic() + limit_seconds
+    partial = [False]
+
+    def walk(p):
+        total = files = 0
+        big = []
+        try:
+            entries = list(os.scandir(p))
+        except OSError:
+            partial[0] = True
+            return 0, 0, []
+        for e in entries:
+            if e.name in skip or FILE_SKIP.match(e.name) or e.is_symlink():
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if time.monotonic() > deadline:
+                        partial[0] = True
+                        continue
+                    t, f, b = walk(e.path)
+                    why = big_folder(e.name, t)
+                    big += [{"path": e.path, "bytes": t, "files": f, "why": why}] if why else b
+                    total += t; files += f
+                elif e.is_file(follow_symlinks=False):
+                    s = e.stat(follow_symlinks=False).st_size
+                    total += s; files += 1
+                    why = big_file(e.name, s)
+                    if why:
+                        big.append({"path": e.path, "bytes": s, "files": 1, "why": why})
+            except (OSError, RecursionError):
+                partial[0] = True
+                continue
+        return total, files, big
+    p = Path(path)
+    if p.is_symlink():
+        return {"bytes": 0, "files": 0, "big": [], "partial": False}
+    if p.is_file():
+        s = p.stat().st_size
+        why = big_file(p.name, s)
+        return {"bytes": s, "files": 1, "big": [{"path": str(p), "bytes": s, "files": 1, "why": why}] if why else [], "partial": False}
+    t, f, b = walk(p)
+    return {"bytes": t, "files": f, "big": b, "partial": partial[0]}
+
+
+def fs_space(path):
+    """(free, total) bytes of the filesystem holding `path` (or its nearest existing parent). Uses f_bavail
+    (what a normal user may still write); on Btrfs that is itself an estimate, hence the reserve."""
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    st = os.statvfs(p)
+    return st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+
+
+def reserve_for(total):
+    return max(RESERVE_MIN, int(total * RESERVE_SHARE))
+
+
+def need_bytes(nbytes, nfiles):
+    return int(int(nbytes) * OVERHEAD) + int(nfiles) * PER_FILE
+
+
+def item_need(item, mode="copy", staged=False):
+    """Bytes an item takes on this computer: nothing when linked, or when its files are already here (moved
+    out of the network staging folder); otherwise its size, minus the big things that are linked instead."""
+    if mode == "link" or (staged and item.get("group") == "files"):
+        return 0
+    nbytes, nfiles = int(item.get("bytes") or 0), int(item.get("files") or 0)
+    nbytes -= int(item.get("duplicate_bytes") or 0)
+    nfiles -= int(item.get("duplicate_files") or 0)
+    if item.get("linkable") and item.get("group") == "files":
+        nbytes -= int(item.get("big_bytes") or 0); nfiles -= int(item.get("big_files") or 0)
+    return need_bytes(max(nbytes, 0), max(nfiles, 0))
+
+
+def space_plan(items, modes, free, total, staged=False):
+    """items: inspect items; modes: {id: "copy"|"link"} for the chosen ones. -> what it needs and whether it fits."""
+    by = {i["id"]: i for i in items}
+    need = sum(item_need(by[i], m, staged) for i, m in modes.items() if i in by and m)
+    reserve = reserve_for(total)
+    room = max(int(free) - reserve, 0)
+    return {"need": need, "free": int(free), "total": int(total), "reserve": reserve, "room": room, "fits": need <= room}
+
+
+def default_modes(items, free, total):
+    """The plan shown first. Everything is copied when it fits. If not: folders that can be linked are linked;
+    then the biggest folders that can't be linked are left out, then the biggest of the rest, until it fits."""
+    modes = {i["id"]: "copy" for i in items}
+    if space_plan(items, modes, free, total)["fits"]:
+        return modes
+    for i in items:
+        if i["group"] == "files" and i.get("linkable"):
+            modes[i["id"]] = "link"
+    for group_first in (True, False):
+        rest = sorted((i for i in items if modes[i["id"]] == "copy" and (i["group"] == "files") == group_first),
+                      key=lambda i: -item_need(i))
+        for i in rest:
+            if space_plan(items, modes, free, total)["fits"]:
+                return modes
+            modes[i["id"]] = None
+    return modes
+
+
+def space_message(plan, linkable=False):
+    if plan["fits"]:
+        return f'Needs {human(plan["need"])}; {human(plan["free"])} is free on this computer.'
+    msg = (f'Not enough room: this needs {human(plan["need"])}, but only {human(plan["room"])} can be used '
+           f'({human(plan["free"])} free, {human(plan["reserve"])} is always kept free so RIVEN keeps working). ')
+    return msg + ("Choose fewer folders, or Link: the folders stay on Windows and open from your home folder."
+                  if linkable else "Choose fewer things to move.")
+
+
+class SpaceGuard:
+    """Stops a move before free space falls below the reserve (checked before every file, cheaply)."""
+    def __init__(self, path, reserve=None):
+        self.path = Path(path)
+        free, total = fs_space(self.path)
+        self.reserve = reserve if reserve is not None else reserve_for(total)
+        self.since, self.t = 0, 0.0
+        self.free = free
+
+    def before(self, size):
+        size = int(size or 0)
+        self.since += size
+        now = time.monotonic()
+        if self.since >= 64 * 1024 * 1024 or size >= 16 * 1024 * 1024 or now - self.t > 1.0:
+            self.free, _ = fs_space(self.path)
+            self.since, self.t = 0, now
+        else:
+            self.free -= size
+        if self.free - size < self.reserve:
+            raise SpaceLow(f"Stopped: only {human(max(self.free, 0))} is left free on this computer, and RIVEN keeps "
+                           f"{human(self.reserve)} free so it keeps working. What was moved so far is in place; the rest "
+                           "was not moved. Choose fewer folders, or Link them instead of copying.")
+
+
+# ============================================================================== linking to Windows (no copy)
+def mount_of(path, mountinfo="/proc/self/mountinfo"):
+    """(mountpoint, device, fstype) of the filesystem holding `path`."""
+    real = os.path.realpath(path)
+    best = ("", "", "")
+    try:
+        lines = Path(mountinfo).read_text().splitlines()
+    except OSError:
+        return best
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        f, r = left.split(), right.split()
+        if len(f) < 5 or len(r) < 2:
+            continue
+        mp = f[4].replace("\\040", " ").replace("\\011", "\t").replace("\\134", "\\")
+        if (real == mp or real.startswith(mp.rstrip("/") + "/")) and len(mp) >= len(best[0]):
+            best = (mp, r[1], r[0])
+    return best
+
+
+def link_source(root, mountinfo="/proc/self/mountinfo"):
+    """Can this source be linked instead of copied? Only a Windows (NTFS) partition on a fixed disk: a USB
+    drive or the network staging folder would leave links pointing nowhere."""
+    mp, dev, fs = mount_of(root, mountinfo)
+    info = {"linkable": False, "mountpoint": mp, "device": dev, "fstype": fs}
+    if fs not in ("ntfs", "ntfs3", "fuseblk") or not dev.startswith("/dev/"):
+        return info
+    try:
+        out = subprocess.run(["lsblk", "-ndo", "HOTPLUG,FSTYPE", dev], capture_output=True, text=True, timeout=10).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return info
+    if len(out) >= 2 and out[0] == "0" and out[1] in ("ntfs", "ntfs3"):
+        info["linkable"] = True
+    return info
+
+
+def ensure_link_mount(info):
+    """Persistent read-only mount of the source partition (asks riven-move-root once). -> its mountpoint."""
+    if info["mountpoint"].startswith(LINK_BASE):
+        return info["mountpoint"]
+    r = subprocess.run(["pkexec", ROOT_HELPER, "--json", "link-mount", info["device"]], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "link-mount" and ev.get("mountpoint", "").startswith(LINK_BASE):
+            try:            # first use mounts it (automount): make sure the links will lead somewhere
+                os.listdir(ev["mountpoint"])
+            except OSError:
+                raise MoveError("Windows could not be opened read-only for links (if Windows was put to sleep or "
+                                "Fast Startup is on, shut it down fully and try again).")
+            return ev["mountpoint"]
+        if ev.get("type") == "error":
+            raise MoveError(ev.get("message", "Windows could not be opened for links"))
+    raise MoveError("Windows could not be opened for links (the administrator password was not given).")
+
+
+def link_target(src, info, base):
+    """Where `src` (on the temporary mount) is on the persistent mount."""
+    rel = os.path.relpath(os.path.realpath(src), os.path.realpath(info["mountpoint"]))
+    if rel.startswith(".."):
+        raise MoveError(f"{src} is not on that Windows partition")
+    return str(Path(base) / rel)
+
+
+def make_link(dst, target, osname):
+    """A link at dst (never replacing anything: a clash gets '(from Windows)'). -> the link's path."""
+    dst = Path(dst)
+    if dst.is_symlink() and os.readlink(dst) == str(target):
+        return dst
+    if dst.exists() or dst.is_symlink():
+        dst = clash_name(dst, osname)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(str(target), dst)
+    return dst
+
+
+def find_paths(item, home, osname):
+    """Relative paths (inside `home`) this item would take from that system."""
+    home = Path(home)
+    xdg = xdg_dirs(home) if osname == "linux" else {}
+    out = []
+    if item["id"] == "files.workcloud" and osname == "windows":
+        return sorted(p.name for p in home.iterdir() if p.name.casefold().startswith("onedrive - ")
+                      and p.is_dir() and not p.is_symlink() and safe_rel(p.name))
+    for rel in item["src"].get(osname, []):
+        rel = resolve_rel(rel, xdg)
+        p = home / rel
+        kind = item.get("kind", "dir")
+        if kind == "bookmarks":
+            if p.is_dir():
+                cands = [p / "Bookmarks"] + [c / "Bookmarks" for c in sorted(p.iterdir()) if c.is_dir() and not c.is_symlink()]
+                out += [str(c.relative_to(home)) for c in cands if c.is_file()]
+        elif kind == "glob":
+            if p.is_dir():
+                rx = re.compile(item["pattern"])
+                out += [str(c.relative_to(home)) for c in sorted(p.iterdir()) if c.is_file() and rx.match(c.name)]
+        elif kind == "file":
+            if p.is_file():
+                out.append(rel)
+        elif p.is_dir() and not p.is_symlink():
+            out.append(rel if rel != "." else ".")
+    return [r.replace("\\", "/") for r in out]
+
+
+def browsers_in(paths):
+    names = []
+    for r in paths:
+        for key, name in BROWSER_NAMES:
+            if key in r and name not in names:
+                names.append(name)
+    return names
+
+
+# ============================================================================== apps
+def apps_installed_names(system_root, home, osname, shortcuts=None):
+    """App names found on a system that is on this computer's disks (not running)."""
+    names = set()
+    sysr = Path(system_root) if system_root else None
+    h = Path(home)
+    if osname == "windows":
+        names.update(windows_shortcuts(home, system_root) if shortcuts is None else shortcuts)
+        if sysr:
+            for pf in ("Program Files", "Program Files (x86)"):
+                try:
+                    names.update(c.name for c in (sysr / pf).iterdir() if c.is_dir())
+                except OSError:
+                    pass
+        for d in (h / "AppData/Local/Programs", h / "AppData/Local", h / "AppData/Roaming"):
+            try:
+                names.update(c.name for c in d.iterdir() if c.is_dir())
+            except OSError:
+                pass
+    elif osname == "linux":
+        if sysr:
+            try:
+                names.update(re.findall(r"^Package: (\S+)", (sysr / "var/lib/dpkg/status").read_text(errors="replace"), re.M))
+            except OSError:
+                pass
+            for d in (sysr / "var/lib/flatpak/app",):
+                try:
+                    names.update(c.name for c in d.iterdir())
+                except OSError:
+                    pass
+        try:
+            names.update(c.name for c in (h / ".local/share/flatpak/app").iterdir())
+        except OSError:
+            pass
+    elif osname == "mac":
+        for d in ([sysr / "Applications"] if sysr else []) + [h / "Applications"]:
+            try:
+                names.update(c.name for c in d.iterdir() if c.suffix == ".app")
+            except OSError:
+                pass
+    return sorted(names)
+
+
+def clean_app_name(name):
+    name = re.sub(r"\s+", " ", name).strip()
+    if name.casefold() in ("microsoft 365", "office 365", "fusion 360"):
+        return name
+    return re.sub(r"(?i)(?:\s+(?:[-–]\s*)?\(?(?:x64|x86|64-bit|32-bit|v?\d+(?:\.\d+)*|64 bit|32 bit)\)?)+$", "", name)
+
+
+def windows_shortcuts(home, system_root):
+    dirs = [Path(home) / "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"]
+    if system_root:
+        dirs.append(Path(system_root) / "ProgramData/Microsoft/Windows/Start Menu/Programs")
+    ignore = re.compile(r"(?i)\b(uninstall|remove|help|documentation|readme|release notes|maintenance|updater)\b")
+    return sorted({lnk.stem for d in dirs if d.is_dir() for lnk in d.rglob("*.lnk")
+                   if not lnk.is_symlink() and not ignore.search(lnk.stem) and len(lnk.stem) < 200})
+
+
+def manual_apps(shortcuts, catalog):
+    """Give unmatched Start menu entries a checklist instead of silently dropping them."""
+    patterns = [re.compile(rx, re.I) for a in catalog for rx in a["match"]]
+    advice = {a["windows"].casefold(): a for a in store_entries("not-on-linux.json")}
+    store = {a["id"]: a["windows"] for a in store_entries("windows-apps.json")}
+    rows = []
+    for name in sorted(set(map(clean_app_name, shortcuts)), key=str.casefold):
+        if not name or any(rx.search(name) for rx in patterns):
+            continue
+        hint = advice.get(name.casefold(), {})
+        alternatives = [store[x] for x in hint.get("try", []) if x in store]
+        note = ("Try " + " or ".join(alternatives[:2]) + " in the Store." if alternatives else
+                "Check the Store or ask the developer for a Linux version.")
+        rows.append({"id": "manual." + str(len(rows)), "how": "manual", "name": name,
+                     "found": name, "default": False, "note": note})
+    return rows
+
+
+def mark_installed(apps):
+    """One inventory per review, including system and per-user Flatpaks."""
+    installed = {"apt": set(), "flatpak": set()}
+    for kind, command in (("apt", ["dpkg-query", "-W", "-f=${Package} ${db:Status-Status}\\n"]),
+                          ("flatpak", ["flatpak", "list", "--app", "--columns=application"])):
+        if not any(a["how"] == kind for a in apps) or not shutil.which(command[0]):
+            continue
+        try:
+            run = subprocess.run(command, capture_output=True, text=True, timeout=8, check=True)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in run.stdout.splitlines():
+            if kind == "flatpak":
+                installed[kind].add(line.strip())
+            elif line.endswith(" installed"):
+                installed[kind].add(line.split()[0])
+    for a in apps:
+        a["installed"] = a.get("target") in installed.get(a["how"], ())
+        if a["installed"]:
+            a["default"] = False
+
+
+def match_apps(names, catalog=None):
+    """Catalog entries whose patterns match any found name: [{id, name, install, how, found, ...}]."""
+    catalog = catalog if catalog is not None else load_apps()
+    found = []
+    clean = list(dict.fromkeys(clean_app_name(n) for n in names if n and len(n) < 200))
+    claimed = set()
+    # Store entries have exact-name patterns. Prefer these to broader replacement patterns.
+    for app in sorted(catalog, key=lambda app: not app["id"].startswith("store.")):
+        rxs = [re.compile(p, re.I) for p in app["match"]]
+        hits = [n for n in clean if n not in claimed and any(r.search(n) for r in rxs)]
+        if hits:
+            hit = next((n for n in hits if n.casefold() == app["name"].casefold()), hits[0])
+            claimed.update(hits)
+            how = next(iter(app["install"]))
+            found.append({"id": app["id"], "name": app["name"], "how": how, "target": app["install"][how],
+                          "found": hit, "alt": bool(app.get("alt")) and hit.casefold() != app["name"].casefold(), "kind": app.get("kind", ""),
+                          "unofficial": bool(app.get("unofficial")),
+                          "note": app.get("note", ""), "default": app.get("default", True) and how != "web"})
+    return sorted(found, key=lambda app: app["name"].casefold())
+
+
+# ============================================================================== inspect
+def personal_destination(item, path):
+    token = item["dest"]
+    base = xdg_dest(token) if token.startswith("@") else dest_home() / token
+    if item["id"] in ("files.loose", "files.workcloud"):
+        base /= Path(path).name
+    return base
+
+
+def identical_totals(src, dst, osname, skip_paths, deadline):
+    """Bound the extra work for retries. Unchecked files keep their full estimate."""
+    if time.monotonic() > deadline or src.is_symlink() or dst.is_symlink() or src in skip_paths:
+        return 0, 0
+    try:
+        if not dst.exists():
+            return 0, 0
+        if src.is_file():
+            return (src.stat().st_size, 1) if personal_target(src, dst, osname) is None else (0, 0)
+        if src.is_dir() and dst.is_dir():
+            size = count = 0
+            for child in src.iterdir():
+                if time.monotonic() > deadline:
+                    break
+                if not FILE_SKIP.match(child.name):
+                    b, n = identical_totals(child, dst / child.name, osname, skip_paths, deadline)
+                    size += b
+                    count += n
+            return size, count
+    except (OSError, RecursionError, MoveError):
+        pass
+    return 0, 0
+
+
+def inspect(home, osname=None, system_root=None, network=False, emit_events=True, link_info=None, space=None):
+    """link_info: link_source() result (tests pass their own); space: (free, total) of the target (tests too)."""
+    home = Path(home)
+    if not home.is_dir():
+        raise MoveError(f"{home} is not a folder")
+    osname = osname or guess_os(home)
+    link_info = link_info if link_info is not None else link_source(home)
+    items = []
+    for item in ITEMS:
+        if item.get("network_only") and not network:
+            continue
+        if osname == "folder" and item["id"] != "files.folder":
+            continue
+        if osname != "folder" and item["id"] == "files.folder":
+            continue
+        paths = find_paths(item, home, osname)
+        if item["id"] == "files.loose":
+            paths = [name for name in paths if not (home / name).is_symlink()]
+        if not paths:
+            continue
+        size = files = 0
+        big, partial = [], False
+        for r in paths:
+            sc = scan_tree(home / r, PROFILE_SKIP if item["group"] == "browser" else frozenset())
+            size += sc["bytes"]; files += sc["files"]; partial |= sc["partial"]
+            if item["group"] == "files":
+                big += [dict(b, path=os.path.relpath(b["path"], home)) for b in sc["big"]]
+        ev = {"type": "item", "id": item["id"], "group": item["group"], "label": item["label"],
+              "detail": item.get("detail", ""), "paths": paths, "bytes": size, "files": files, "default": True,
+              "linkable": bool(link_info.get("linkable")) and item["group"] == "files",
+              "big": big, "big_bytes": sum(b["bytes"] for b in big), "big_files": sum(b["files"] for b in big),
+              "partial": partial}
+        if not network and item["group"] == "files" and item["id"] != "files.folder":
+            if item["id"] == "files.loose":
+                ev["linkable"] = False
+            excluded = {home / b["path"] for b in big} if ev["linkable"] else set()
+            deadline = time.monotonic() + 4
+            totals = [identical_totals(home / r, personal_destination(item, r), osname, excluded, deadline)
+                      for r in paths]
+            ev["duplicate_bytes"] = sum(b for b, _ in totals)
+            ev["duplicate_files"] = sum(n for _, n in totals)
+            if ev["duplicate_files"]:
+                ev["detail"] = (ev["detail"] + " · " if ev["detail"] else "") + str(ev["duplicate_files"]) + " identical files already here"
+        if item["id"] == "browser.chromium":
+            names = browsers_in(paths)
+            ev["label"] = " · ".join(names) + " bookmarks" if names else ev["label"]
+        if item["id"] == "passwords.export":
+            ev["detail"] = f'{len(paths)} file(s): imported into LibreWolf, then wiped'
+        items.append(ev)
+    space_ev = plan_defaults(items, space)
+    if emit_events:
+        for ev in items:
+            emit(dict(ev, big=ev["big"][:40]))
+        emit(space_ev)
+    apps = []
+    if osname != "folder":
+        catalog = load_apps()
+        shortcuts = windows_shortcuts(home, system_root) if osname == "windows" else []
+        apps = match_apps(apps_installed_names(system_root, home, osname, shortcuts), catalog)
+        if shortcuts:
+            apps.extend(manual_apps(shortcuts, catalog))
+    if emit_events:
+        mark_installed(apps)
+        emit({"type": "apps", "apps": apps})
+        emit({"type": "done", "os": osname, "message": f"{len(items)} kinds of data and {len(apps)} apps found."})
+    return osname, items, apps
+
+
+def plan_defaults(items, space=None, staged=False):
+    """Fill in each item's default tick, mode and need; -> the "space" event shown above the review."""
+    free, total = space if space is not None else fs_space(dest_home())
+    modes = default_modes(items, free, total) if not staged else {i["id"]: "copy" for i in items}
+    for i in items:
+        i["default"] = bool(modes.get(i["id"])) and not i.get("partial", False)
+        if not i["default"]:
+            modes[i["id"]] = None
+        i["mode"] = modes.get(i["id"]) or "copy"
+        i["need"] = item_need(i, "copy", staged)
+    all_copy = space_plan(items, {i["id"]: "copy" for i in items}, free, total, staged)
+    chosen = space_plan(items, {k: v for k, v in modes.items() if v}, free, total, staged)
+    linkable = any(i.get("linkable") for i in items)
+    return {"type": "space", "free": free, "total": total, "reserve": chosen["reserve"], "room": chosen["room"],
+            "need_all": all_copy["need"], "fits_all": all_copy["fits"], "need": chosen["need"], "fits": chosen["fits"],
+            "linkable": linkable, "message": space_message(all_copy, linkable)}
+
+
+# ============================================================================== copying
+def dest_home():
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def xdg_dest(token):
+    return dest_home() / resolve_rel(token, xdg_dirs(dest_home()))
+
+
+class Progress:
+    def __init__(self, total, guard=None):
+        self.total, self.done, self.t = max(total, 1), 0, 0.0
+        self.guard = guard
+
+    def before(self, n):
+        """Called before writing n bytes: raises SpaceLow when that would eat into the reserve."""
+        if self.guard is not None:
+            self.guard.before(n)
+
+    def add(self, n, name):
+        self.done += n
+        now = time.monotonic()
+        if now - self.t > 0.25:
+            self.t = now
+            emit({"type": "progress", "done": self.done, "total": self.total, "file": name})
+
+
+def clash_name(dst, osname):
+    tag = OS_NAMES.get(osname, osname)
+    stem, suf = (dst.stem, dst.suffix) if dst.is_file() or "." in dst.name else (dst.name, "")
+    for n in range(1, 1000):
+        cand = dst.with_name(f"{stem} (from {tag}{'' if n == 1 else ' ' + str(n)}){suf}")
+        if not os.path.lexists(cand):
+            return cand
+    raise MoveError(f"too many copies of {dst.name}")
+
+
+def same_file(a, b):
+    """A timestamp is not proof of equality, even for a multi-gigabyte video."""
+    try:
+        if a.is_symlink() or b.is_symlink() or a.stat().st_size != b.stat().st_size:
+            return False
+        with open(a, "rb") as fa, open(b, "rb") as fb:
+            while True:
+                ca, cb = fa.read(1 << 20), fb.read(1 << 20)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
+
+
+def personal_target(src, dst, osname):
+    """Revisit earlier conflict copies when retrying an interrupted migration."""
+    if not os.path.lexists(dst):
+        return dst
+    tag = OS_NAMES.get(osname, osname)
+    for n in range(1000):
+        suffix = "" if n == 1 else f" {n}"
+        candidate = dst if not n else dst.with_name(f"{dst.stem} (from {tag}{suffix}){dst.suffix}")
+        if not os.path.lexists(candidate):
+            return candidate
+        if not candidate.is_symlink() and candidate.is_file() and same_file(src, candidate):
+            return None
+    raise MoveError(f"Too many versions of {dst.name}")
+
+
+def publish_file(src, dst, prog):
+    """Verify a temporary sibling before publishing. A race never replaces an existing name."""
+    original = src.stat()
+    expected = hashlib.sha256()
+    tmp = None
+    try:
+        with src.open("rb") as reader, tempfile.NamedTemporaryFile(dir=dst.parent, prefix=".riven-copy-",
+                                                                  delete=False) as writer:
+            tmp = Path(writer.name)
+            while chunk := reader.read(1024 * 1024):
+                prog.before(len(chunk))
+                writer.write(chunk)
+                expected.update(chunk)
+                prog.add(len(chunk), src.name)
+            writer.flush()
+            if writer.tell() != original.st_size or src.stat().st_mtime_ns != original.st_mtime_ns:
+                raise OSError("Source changed during transfer")
+        with tmp.open("rb") as check:
+            if hashlib.file_digest(check, "sha256").digest() != expected.digest():
+                raise OSError("File verification failed")
+        os.utime(tmp, ns=(original.st_atime_ns, original.st_mtime_ns))
+        os.link(tmp, dst)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+
+
+def personal_copy(src, dst, osname, prog, stats, skip_paths):
+    """Offline personal folders only. Never merge into an existing link or a nested copy."""
+    src, dst = Path(src), Path(dst)
+    if src.resolve() in (dst.resolve(), *dst.resolve().parents) or dst.resolve() in src.resolve().parents:
+        raise MoveError("Choose a destination outside the original folder.")
+    def copy(source, target):
+        try:
+            if re.fullmatch(r"(?i)(?:.*passwords?.*\.csv|cookies(?:\.sqlite|\.txt)?|login data|logins\.json|key4\.db|\.ssh|\.gnupg|\.aws|\.env(?:\..+)?|\.riven-copy-.*)", source.name):
+                stats["excluded"] = stats.get("excluded", 0) + 1
+                return
+            if source.is_symlink() or str(source) in skip_paths:
+                return
+            if source.is_dir():
+                if target.is_symlink() or (target.exists() and not target.is_dir()):
+                    target = clash_name(target, osname)
+                target.mkdir(mode=0o700, parents=True, exist_ok=True)
+                with os.scandir(source) as entries:
+                    for entry in entries:
+                        if not FILE_SKIP.match(entry.name) and not entry.is_symlink():
+                            copy(Path(entry.path), target / entry.name)
+                return
+            if not source.is_file():
+                return
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            candidate = personal_target(source, target, osname)
+            if candidate is None:
+                stats["skipped"] += 1
+                prog.add(source.stat().st_size, source.name)
+                return
+            publish_file(source, candidate, prog)
+            stats["copied"] += 1
+            stats["renamed"] += int(candidate != target)
+        except (OSError, RecursionError) as exc:
+            stats["errors"].append(f"{source.name}: {exc}")
+    copy(src, dst)
+
+
+def merge_tree(src, dst, osname, prog, move=False, skip=frozenset(), stats=None, skip_paths=frozenset()):
+    """Copy (or move, inside one filesystem) src into dst. Existing files are never overwritten:
+    identical ones are skipped, different ones are kept side by side as 'name (from OS)'."""
+    stats = stats if stats is not None else {"copied": 0, "skipped": 0, "renamed": 0, "errors": []}
+    src, dst = Path(src), Path(dst)
+    if src.is_symlink():
+        return stats
+    if src.is_file():
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            size = src.stat().st_size
+            if dst.exists():
+                if dst.is_file() and same_file(src, dst):
+                    stats["skipped"] += 1; prog.add(size, src.name)
+                    return stats
+                dst = clash_name(dst, osname); stats["renamed"] += 1
+            if not move:
+                prog.before(size)
+            if move:
+                try:
+                    os.replace(src, dst)
+                except OSError:
+                    shutil.copy2(src, dst)
+            else:
+                shutil.copy2(src, dst)
+            stats["copied"] += 1; prog.add(size, src.name)
+        except OSError as e:
+            stats["errors"].append(f"{src.name}: {e.strerror or e}")
+        return stats
+    try:
+        entries = sorted(os.scandir(src), key=lambda e: e.name)
+    except OSError as e:
+        stats["errors"].append(f"{src.name}: {e.strerror or e}")
+        return stats
+    if dst.exists() and not dst.is_dir():
+        dst = clash_name(dst, osname)
+    for e in entries:
+        if e.name in skip or FILE_SKIP.match(e.name) or e.is_symlink() or e.path in skip_paths:
+            continue
+        merge_tree(Path(e.path), dst / e.name, osname, prog, move, skip, stats, skip_paths)
+    return stats
+
+
+# ============================================================================== Firefox and Thunderbird profiles
+def read_ini(path):
+    cp = configparser.RawConfigParser(strict=False)
+    cp.optionxform = str
+    try:
+        cp.read_string(Path(path).read_text(encoding="utf-8-sig", errors="replace"))
+    except (OSError, configparser.Error):
+        pass
+    return cp
+
+
+def write_ini(cp, path):
+    tmp = Path(str(path) + ".tmp")
+    with open(tmp, "w") as f:
+        cp.write(f, space_around_delimiters=False)
+    os.replace(tmp, path)
+
+
+def source_profiles(app_dir):
+    """[(name, path, is_default)] from a Firefox/Thunderbird folder's profiles.ini."""
+    app_dir = Path(app_dir)
+    cp = read_ini(app_dir / "profiles.ini")
+    installs_default = {cp.get(s, "Default", fallback="") for s in cp.sections() if s.startswith("Install")}
+    out = []
+    for s in cp.sections():
+        if not s.startswith("Profile"):
+            continue
+        rel = cp.get(s, "Path", fallback="").replace("\\", "/")
+        if not rel or cp.get(s, "IsRelative", fallback="1") != "1" or not safe_rel(rel):
+            continue
+        p = app_dir / rel
+        if p.is_dir():
+            is_def = rel in installs_default or (not installs_default and cp.get(s, "Default", fallback="0") == "1")
+            out.append((cp.get(s, "Name", fallback=Path(rel).name), p, is_def))
+    if out and not any(d for _, _, d in out):
+        out[0] = (out[0][0], out[0][1], True)
+    return out
+
+
+def profile_root(kind):
+    return dest_home() / (".librewolf" if kind == "firefox" else ".thunderbird")   # firefox = RIVEN's browser, LibreWolf
+
+
+def app_running(kind):
+    exe = ["librewolf", "librewolf-bin"] if kind == "firefox" else ["thunderbird"]
+    try:
+        r = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "|".join(exe)], capture_output=True)
+    except FileNotFoundError:          # no pgrep: look through /proc ourselves
+        uid = os.getuid()
+        for d in Path("/proc").glob("[0-9]*"):
+            try:
+                if d.stat().st_uid == uid and (d / "comm").read_text().strip() in exe:
+                    return True
+            except OSError:
+                continue
+        return False
+    return r.returncode == 0
+
+
+def wait_closed(kind, seconds=180):
+    if not app_running(kind):
+        return True
+    emit({"type": "stage", "stage": "waiting", "label": f"Close {'LibreWolf' if kind == 'firefox' else 'Thunderbird'} to finish"})
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < seconds:
+        time.sleep(2)
+        if not app_running(kind):
+            return True
+    return False
+
+
+def import_profiles(kind, app_dir, osname, prog):
+    """Copy every profile into RIVEN's browser (LibreWolf)/Thunderbird and make the old default the default."""
+    root = profile_root(kind)
+    root.mkdir(parents=True, exist_ok=True)
+    ini_path = root / "profiles.ini"
+    cp = read_ini(ini_path)
+    if not cp.has_section("General"):
+        cp.add_section("General")
+    cp.set("General", "StartWithLastProfile", "1")
+    cp.set("General", "Version", "2")
+    nums = [int(s[7:]) for s in cp.sections() if s.startswith("Profile") and s[7:].isdigit()]
+    nxt = max(nums) + 1 if nums else 0
+    moved, default_rel = [], None
+    for name, src, is_def in source_profiles(app_dir):
+        clean = re.sub(r"[^A-Za-z0-9._-]", "-", name)[:40] or "profile"
+        rel = f"{secrets.token_hex(4)}.{clean}-from-{osname}"
+        dst = root / rel
+        st = merge_tree(src, dst, osname, prog, skip=PROFILE_SKIP)
+        # The profile becomes a Linux one: drop locks and the old platform's records (Firefox rebuilds them);
+        # keep extensions.json so add-ons stay enabled.
+        for junk in ("compatibility.ini", "lock", ".parentlock", "parent.lock", "addonStartup.json.lz4"):
+            (dst / junk).unlink(missing_ok=True)
+        pk = dst / "pkcs11.txt"
+        if pk.exists() and re.search(r"(?i)\.(dll|dylib)", pk.read_text(errors="replace")):
+            pk.unlink()
+        sec = f"Profile{nxt}"; nxt += 1
+        cp.add_section(sec)
+        cp.set(sec, "Name", f"{name} (from {OS_NAMES.get(osname, osname)})")
+        cp.set(sec, "IsRelative", "1")
+        cp.set(sec, "Path", rel)
+        moved.append({"name": name, "path": rel, "default": is_def, "errors": st["errors"][:5]})
+        if is_def:
+            default_rel = rel
+    if not moved:
+        return moved
+    for s in cp.sections():
+        if s.startswith("Profile"):
+            cp.remove_option(s, "Default")
+        if s.startswith("Install") and default_rel:
+            cp.set(s, "Default", default_rel)
+            cp.set(s, "Locked", "1")
+    for s in cp.sections():
+        if s.startswith("Profile") and cp.get(s, "Path", fallback="") == default_rel:
+            cp.set(s, "Default", "1")
+    write_ini(cp, ini_path)
+    inst = root / "installs.ini"
+    if inst.exists() and default_rel:
+        ci = read_ini(inst)
+        for s in ci.sections():
+            ci.set(s, "Default", default_rel)
+            ci.set(s, "Locked", "1")
+        write_ini(ci, inst)
+    return moved
+
+
+def firefox_default_profile(create=True):
+    """RIVEN's default LibreWolf profile folder (created, empty, when LibreWolf never ran)."""
+    root = profile_root("firefox")
+    cp = read_ini(root / "profiles.ini")
+    rel = next((cp.get(s, "Default") for s in cp.sections() if s.startswith("Install") and cp.get(s, "Default", fallback="")), None)
+    if not rel:
+        rel = next((cp.get(s, "Path") for s in cp.sections() if s.startswith("Profile") and cp.get(s, "Default", fallback="0") == "1"), None)
+    if not rel:
+        rel = next((cp.get(s, "Path") for s in cp.sections() if s.startswith("Profile")), None)
+    if rel:
+        p = Path(rel) if Path(rel).is_absolute() else root / rel
+        if p.is_dir() or create:
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+    if not create:
+        return None
+    root.mkdir(parents=True, exist_ok=True)
+    rel = f"{secrets.token_hex(4)}.default-riven"
+    (root / rel).mkdir()
+    if not cp.has_section("General"):
+        cp.add_section("General")
+    cp.set("General", "StartWithLastProfile", "1"); cp.set("General", "Version", "2")
+    nums = [int(s[7:]) for s in cp.sections() if s.startswith("Profile") and s[7:].isdigit()]
+    sec = f"Profile{max(nums) + 1 if nums else 0}"
+    cp.add_section(sec)
+    for k, v in (("Name", "default-riven"), ("IsRelative", "1"), ("Path", rel), ("Default", "1")):
+        cp.set(sec, k, v)
+    write_ini(cp, root / "profiles.ini")
+    return root / rel
+
+
+# ============================================================================== Chromium bookmarks -> Firefox
+def chromium_bookmarks(path):
+    """Bookmarks JSON -> [(folder title, [node...])] where node = ('url', title, url, added) | ('folder', title, [nodes])."""
+    data = json.loads(Path(path).read_text(encoding="utf-8", errors="replace"))
+
+    def conv(n):
+        if n.get("type") == "url":
+            url = n.get("url", "")
+            if not url.startswith(("http://", "https://", "ftp://", "file://")):
+                return None
+            added = int(n.get("date_added", "0") or 0)
+            added = max(0, added // 1000000 - 11644473600)   # Chrome time (µs since 1601) -> Unix seconds
+            return ("url", n.get("name", url), url, added)
+        kids = [k for k in (conv(c) for c in n.get("children", [])) if k]
+        return ("folder", n.get("name", ""), kids)
+    roots = data.get("roots", {})
+    out = []
+    for key, title in (("bookmark_bar", "Bookmarks bar"), ("other", "Other bookmarks"), ("synced", "Mobile bookmarks")):
+        if key in roots:
+            node = conv(roots[key])
+            if node and node[2]:
+                out.append((title, node[2]))
+    return out
+
+
+def count_urls(nodes):
+    return sum(1 if n[0] == "url" else count_urls(n[2]) for n in nodes)
+
+
+def bookmarks_html(groups):
+    """Netscape bookmark file (the format every browser imports)."""
+    lines = ["<!DOCTYPE NETSCAPE-Bookmark-file-1>", '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+             "<TITLE>Bookmarks</TITLE>", "<H1>Bookmarks Menu</H1>", "<DL><p>"]
+
+    def walk(nodes, ind):
+        for n in nodes:
+            if n[0] == "url":
+                lines.append(f'{ind}<DT><A HREF="{html.escape(n[2], quote=True)}" ADD_DATE="{n[3]}">{html.escape(n[1])}</A>')
+            else:
+                lines.append(f"{ind}<DT><H3>{html.escape(n[1])}</H3>")
+                lines.append(f"{ind}<DL><p>")
+                walk(n[2], ind + "    ")
+                lines.append(f"{ind}</DL><p>")
+    for title, nodes in groups:
+        lines.append(f'    <DT><H3{" PERSONAL_TOOLBAR_FOLDER=\"true\"" if title == "Bookmarks bar" else ""}>{html.escape(title)}</H3>')
+        lines.append("    <DL><p>")
+        walk(nodes, "        ")
+        lines.append("    </DL><p>")
+    lines.append("</DL><p>")
+    return "\n".join(lines) + "\n"
+
+
+DEFAULT_BOOKMARK_HOSTS = ("mozilla.org", "mozilla.com", "firefox.com", "debian.org", "rivenlinux", "getfirefox")
+
+
+def profile_has_own_bookmarks(profile):
+    db = Path(profile) / "places.sqlite"
+    if not db.exists():
+        return False
+    with tempfile.TemporaryDirectory() as td:
+        shutil.copy2(db, Path(td) / "p.sqlite")
+        try:
+            con = sqlite3.connect(f"file:{Path(td) / 'p.sqlite'}?mode=ro", uri=True)
+            urls = [r[0] or "" for r in con.execute("SELECT p.url FROM moz_bookmarks b JOIN moz_places p ON p.id=b.fk WHERE b.type=1")]
+            con.close()
+        except sqlite3.Error:
+            return True
+    return any(not any(h in u for h in DEFAULT_BOOKMARK_HOSTS) for u in urls)
+
+
+def set_pref(profile, name, value):
+    prefs = Path(profile) / "prefs.js"
+    text = prefs.read_text(errors="replace") if prefs.exists() else ""
+    line = f'user_pref("{name}", {json.dumps(value)});'
+    text = re.sub(rf'^user_pref\("{re.escape(name)}",.*\);\n?', "", text, flags=re.M)
+    prefs.write_text(text + ("" if text.endswith("\n") or not text else "\n") + line + "\n")
+
+
+# ============================================================================== passwords -> Firefox (NSS)
+class SECItem(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint), ("data", ctypes.POINTER(ctypes.c_ubyte)), ("len", ctypes.c_uint)]
+
+
+class NSS:
+    """Firefox's own encryption (NSS key4.db), used to add logins the same way Firefox does."""
+    def __init__(self, profile):
+        cands = [ctypes.util.find_library("nss3"), "libnss3.so", "/usr/lib/x86_64-linux-gnu/libnss3.so", "/usr/share/librewolf/libnss3.so"]
+        self.lib = None
+        for c in cands:
+            if not c:
+                continue
+            try:
+                self.lib = ctypes.CDLL(c); break
+            except OSError:
+                continue
+        if not self.lib:
+            raise MoveError("Firefox's encryption library (libnss3) is missing")
+        L = self.lib
+        L.NSS_InitReadWrite.argtypes = [ctypes.c_char_p]
+        L.PK11_GetInternalKeySlot.restype = ctypes.c_void_p
+        for fn in ("PK11_NeedUserInit", "PK11_NeedLogin", "PK11_FreeSlot"):
+            getattr(L, fn).argtypes = [ctypes.c_void_p]
+        L.PK11_InitPin.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p]
+        L.PK11_CheckUserPassword.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        # PK11SDR_Encrypt(keyid, data, result, cx) but PK11SDR_Decrypt(data, result, cx): the key id is inside the data
+        L.PK11SDR_Encrypt.argtypes = [ctypes.POINTER(SECItem), ctypes.POINTER(SECItem), ctypes.POINTER(SECItem), ctypes.c_void_p]
+        L.PK11SDR_Decrypt.argtypes = [ctypes.POINTER(SECItem), ctypes.POINTER(SECItem), ctypes.c_void_p]
+        L.SECITEM_ZfreeItem.argtypes = [ctypes.POINTER(SECItem), ctypes.c_int]
+        if L.NSS_InitReadWrite(b"sql:" + str(profile).encode()) != 0:
+            raise MoveError("Firefox's password store could not be opened")
+        slot = L.PK11_GetInternalKeySlot()
+        try:
+            if L.PK11_NeedUserInit(slot):
+                L.PK11_InitPin(slot, None, b"")
+            if L.PK11_NeedLogin(slot) and L.PK11_CheckUserPassword(slot, b"") != 0:
+                raise MoveError("LibreWolf has a Primary Password: import the file in LibreWolf (about:logins, ⋯ menu, Import from a File)")
+        finally:
+            L.PK11_FreeSlot(slot)
+
+    def _run(self, fn, data):
+        buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+        inp = SECItem(0, ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte)), len(data))
+        out, keyid = SECItem(0, None, 0), SECItem(0, None, 0)
+        rc = fn(ctypes.byref(keyid), ctypes.byref(inp), ctypes.byref(out), None) if fn is self.lib.PK11SDR_Encrypt \
+            else fn(ctypes.byref(inp), ctypes.byref(out), None)
+        if rc != 0:
+            raise MoveError("Firefox's password encryption failed")
+        try:
+            return ctypes.string_at(out.data, out.len)
+        finally:
+            self.lib.SECITEM_ZfreeItem(ctypes.byref(out), 0)
+
+    def encrypt(self, text):
+        return base64.b64encode(self._run(self.lib.PK11SDR_Encrypt, text.encode())).decode()
+
+    def decrypt(self, b64):
+        return self._run(self.lib.PK11SDR_Decrypt, base64.b64decode(b64)).decode(errors="replace")
+
+    def close(self):
+        self.lib.NSS_Shutdown()
+
+
+def read_password_csv(path):
+    """Chrome/Edge/Brave/Opera, Firefox, Bitwarden and 1Password CSV exports -> [{origin, username, password}]."""
+    text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    rows = list(csv.DictReader(io.StringIO(text)))
+    out = []
+    for r in rows:
+        r = {(k or "").strip().lower(): (v or "") for k, v in r.items()}
+        url = r.get("url") or r.get("login_uri") or r.get("website") or r.get("origin") or ""
+        user = r.get("username") or r.get("login_username") or r.get("login") or ""
+        pw = r.get("password") or r.get("login_password") or ""
+        u = urllib.parse.urlsplit(url.strip())
+        if not pw or u.scheme not in ("http", "https") or not u.hostname:
+            continue
+        origin = f"{u.scheme}://{u.hostname}" + (f":{u.port}" if u.port else "")
+        out.append({"origin": origin, "username": user, "password": pw})
+    return out
+
+
+def import_logins(profile, entries):
+    """Add logins to a Firefox profile (closed). Returns (added, already_there)."""
+    profile = Path(profile)
+    lj = profile / "logins.json"
+    data = json.loads(lj.read_text()) if lj.exists() else {"nextId": 1, "logins": [], "potentiallyVulnerablePasswords": [],
+                                                           "dismissedBreachAlertsByLoginGUID": {}, "version": 3}
+    nss = NSS(profile)
+    try:
+        have = set()
+        for l in data.get("logins", []):
+            try:
+                have.add((l.get("hostname"), nss.decrypt(l["encryptedUsername"])))
+            except (MoveError, KeyError, ValueError):
+                pass
+        added = dup = 0
+        now = int(time.time() * 1000)
+        nid = max([data.get("nextId", 1)] + [l.get("id", 0) + 1 for l in data.get("logins", [])])
+        for e in entries:
+            if (e["origin"], e["username"]) in have:
+                dup += 1; continue
+            data["logins"].append({"id": nid, "hostname": e["origin"], "httpRealm": None, "formSubmitURL": e["origin"],
+                                   "usernameField": "", "passwordField": "", "encryptedUsername": nss.encrypt(e["username"]),
+                                   "encryptedPassword": nss.encrypt(e["password"]), "guid": "{" + str(uuid.uuid4()) + "}",
+                                   "encType": 1, "timeCreated": now, "timeLastUsed": now, "timePasswordChanged": now,
+                                   "timesUsed": 1, "syncCounter": 0, "everSynced": False, "encryptedUnknownFields": None})
+            have.add((e["origin"], e["username"])); nid += 1; added += 1
+        data["nextId"] = nid
+    finally:
+        nss.close()
+    if lj.exists():
+        shutil.copy2(lj, profile / "logins.json.before-riven-move")
+    tmp = profile / "logins.json.tmp"
+    tmp.write_text(json.dumps(data))
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, lj)
+    return added, dup
+
+
+def wipe(path):
+    """Overwrite then delete a file that held passwords."""
+    try:
+        n = os.path.getsize(path)
+        with open(path, "r+b") as f:
+            f.write(secrets.token_bytes(n)); f.flush(); os.fsync(f.fileno())
+    except OSError:
+        pass
+    Path(path).unlink(missing_ok=True)
+
+
+# ============================================================================== Wi-Fi (Windows profiles)
+def parse_wlan_profile(path):
+    """netsh 'export profile key=clear' XML -> {ssid, security: open|wpa-psk|sae, psk} or None (enterprise etc.)."""
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        return None
+    ns = {"w": root.tag.split("}")[0][1:]} if root.tag.startswith("{") else {}
+    q = (lambda p: root.find(p, ns)) if ns else (lambda p: root.find(p.replace("w:", "")))
+    ssid_el = q(".//w:SSIDConfig/w:SSID/w:name")
+    auth = q(".//w:authEncryption/w:authentication")
+    key = q(".//w:sharedKey/w:keyMaterial")
+    prot = q(".//w:sharedKey/w:protected")
+    if ssid_el is None or not (ssid_el.text or "").strip() or auth is None:
+        return None
+    a = (auth.text or "").strip().upper()
+    if a == "OPEN":
+        return {"ssid": ssid_el.text.strip(), "security": "open", "psk": ""}
+    if a in ("WPAPSK", "WPA2PSK", "WPA3SAE", "WPA3SAEPSK") and key is not None and (prot is None or (prot.text or "").lower() == "false"):
+        return {"ssid": ssid_el.text.strip(), "security": "sae" if a.startswith("WPA3") else "wpa-psk", "psk": key.text or ""}
+    return None
+
+
+def add_wifi(net, dry=False):
+    if dry:
+        return True, "dry run"
+    have = subprocess.run(["nmcli", "-t", "-f", "NAME", "connection", "show"], capture_output=True, text=True).stdout.splitlines()
+    if net["ssid"] in have:
+        return True, "already saved"
+    import pwd
+    args = ["nmcli", "connection", "add", "type", "wifi", "con-name", net["ssid"], "ssid", net["ssid"],
+            "connection.permissions", "user:" + pwd.getpwuid(os.getuid()).pw_name]
+    if net["security"] != "open":
+        args += ["wifi-sec.key-mgmt", net["security"], "wifi-sec.psk", net["psk"]]
+    r = subprocess.run(args, capture_output=True, text=True)
+    return r.returncode == 0, (r.stderr or r.stdout).strip()[:160]
+
+
+# ============================================================================== apply
+def apply(root, osname, items, apps=(), flathub=False, label="", move_files=False, dry_wifi=False, catalog=None,
+          links=(), scanned=None, link_info=None, space=None):
+    """items: {item id: [relative source paths]}; links: ids of folders to link to Windows instead of copying;
+    scanned: {id: inspect item} (else measured here). Returns the report list. Copies nothing when the plan
+    does not fit in the free space minus the reserve, and stops when free space runs low while copying."""
+    root = Path(root)
+    report = []
+
+    def result(iid, ok, message, **extra):
+        r = {"type": "result", "id": iid, "ok": ok, "message": message}; r.update(extra)
+        report.append(r); emit(r)
+    tag = OS_NAMES.get(osname, osname)
+    links = set(links or ())
+    known = [i for i in items if i in ITEM_BY_ID]
+    if link_info is None:
+        link_info = link_source(root) if not move_files and any(ITEM_BY_ID[i]["group"] == "files" for i in known) \
+            else {"linkable": False}
+    plan_items = []
+    for iid in known:
+        it = dict((scanned or {}).get(iid) or {})
+        if "bytes" not in it:
+            sc = [scan_tree(root / p, PROFILE_SKIP if ITEM_BY_ID[iid]["group"] == "browser" else frozenset()) for p in items[iid]]
+            big = [b for s in sc for b in s["big"]] if ITEM_BY_ID[iid]["group"] == "files" else []
+            it = {"bytes": sum(s["bytes"] for s in sc), "files": sum(s["files"] for s in sc),
+                  "big": [dict(b, path=os.path.relpath(b["path"], root)) for b in big],
+                  "big_bytes": sum(b["bytes"] for b in big), "big_files": sum(b["files"] for b in big)}
+        it.update(id=iid, group=ITEM_BY_ID[iid]["group"],
+                  linkable=bool(link_info.get("linkable")) and ITEM_BY_ID[iid]["group"] == "files" and iid != "files.loose")
+        plan_items.append(it)
+    by_plan = {i["id"]: i for i in plan_items}
+    links &= {i["id"] for i in plan_items if i["linkable"]}
+    free, total = space if space is not None else fs_space(dest_home())
+    plan = space_plan(plan_items, {i: ("link" if i in links else "copy") for i in by_plan}, free, total, staged=move_files)
+    emit(dict(type="space", **plan, message=space_message(plan, bool(link_info.get("linkable")))))
+    if not plan["fits"]:
+        result("space", False, space_message(plan, bool(link_info.get("linkable"))) + " Nothing was moved.")
+        return report
+    link_base = None
+    if links or any(i["linkable"] and i.get("big") for i in plan_items):
+        try:
+            link_base = ensure_link_mount(link_info)
+        except MoveError as e:
+            if links:
+                result("links", False, f"{e} The folders chosen as Link were not moved.")
+                items = {k: v for k, v in items.items() if k not in links}
+                links = set()
+            emit({"type": "warning", "message": str(e)})
+    prog = Progress(sum(0 if i in links else int(it["bytes"]) - (int(it.get("big_bytes") or 0) if it["linkable"] else 0)
+                        for i, it in by_plan.items()), SpaceGuard(dest_home(), plan["reserve"]))
+    # Browsers first (passwords go into the Firefox profile that becomes the default), then the password export
+    # (wiped after import, and never copied along with Downloads), then files and settings.
+    order = sorted(items, key=lambda i: ["browser", "passwords", "files", "settings"].index(ITEM_BY_ID[i]["group"]) if i in ITEM_BY_ID else 9)
+    password_files = frozenset(str(root / p) for p in items.get("passwords.export", []))
+    stopped = None
+    for iid in order:
+        item = ITEM_BY_ID.get(iid)
+        paths = [p for p in items[iid] if safe_rel(p) or p == "."]
+        if not item or not paths:
+            continue
+        if stopped:
+            result(iid, False, f"{item['label']}: not moved (stopped because the disk is almost full).")
+            continue
+        emit({"type": "stage", "stage": iid, "label": f"{'Linking' if iid in links else 'Moving'} {item['label']}"})
+        h = item.get("handler")
+        try:
+            if not h and iid in links:
+                made = []
+                for p in paths:
+                    name = f"{tag} {Path(p).name if p != '.' else (label or root.name)}"
+                    made.append(make_link(dest_home() / name, link_target(root / p, link_info, link_base), osname))
+                result(iid, True, f"Linked, not copied: {', '.join(m.name for m in made)} in your home folder opens the "
+                                  f"folder on {tag} (read-only; nothing was copied).", links=[str(m) for m in made])
+            elif not h:
+                dst = xdg_dest(item["dest"]) if item["dest"].startswith("@") else dest_home() / item["dest"]
+                if iid == "files.folder":
+                    dst = dst / ("From " + Path(label or root.name).name)
+                if dest_home().resolve() not in dst.parent.resolve().parents and dst.parent.resolve() != dest_home().resolve():
+                    raise MoveError("Destination must be inside your home folder.")
+                st = {"copied": 0, "skipped": 0, "renamed": 0, "errors": []}
+                big = by_plan[iid].get("big", []) if by_plan[iid]["linkable"] else []
+                big_abs = frozenset(str(root / b["path"]) for b in big)
+                for p in paths:
+                    if move_files:
+                        merge_tree(root / p, dst, osname, prog, True, stats=st, skip_paths=password_files | big_abs)
+                    else:
+                        target = personal_destination(item, p) if iid in ("files.workcloud", "files.loose") else dst
+                        personal_copy(root / p, target, osname, prog, st, password_files | big_abs)
+                msg = f'{st["copied"]} files moved' + (f', {st["skipped"]} already here' if st["skipped"] else "") + \
+                      (f', {st["renamed"]} kept side by side as "(from {tag})"' if st["renamed"] else "")
+                if big:
+                    nb = human(sum(b["bytes"] for b in big))
+                    if link_base:
+                        for b in big:
+                            src = root / b["path"]
+                            top = next((p for p in paths if p == "." or b["path"] == p or b["path"].startswith(p.rstrip("/") + "/")), None)
+                            rel = os.path.relpath(b["path"], top) if top not in (None, ".") else b["path"]
+                            parent = dst / top if iid == "files.workcloud" and top else dst
+                            make_link(parent / rel, link_target(src, link_info, link_base), osname)
+                        msg += f"; {len(big)} big items ({nb}: disk images, games, big archives) stay on {tag} and are linked, not copied"
+                    else:
+                        msg += f"; {len(big)} big items ({nb}) were not copied: they stay on {tag}"
+                if not move_files:
+                    msg = f"{item['label']}: " + msg.replace("files moved", "files copied and verified")
+                    if st.get("excluded"):
+                        msg += f"; {st['excluded']} private or temporary entries left on the source"
+                result(iid, not st["errors"] and not (big and not link_base),
+                       msg + (f'; {len(st["errors"])} could not be copied' if st["errors"] else ""),
+                       copied=st["copied"], skipped=st["skipped"], renamed=st["renamed"],
+                       destination=str(dst), errors=st["errors"][:10])
+            elif h in ("firefox", "thunderbird"):
+                if not wait_closed(h):
+                    result(iid, False, f"{item['label']} is still open on RIVEN: close it and move this again."); continue
+                moved = []
+                for p in paths:
+                    moved += import_profiles(h, root / p, osname, prog)
+                result(iid, True, f'{len(moved)} profile(s) moved; RIVEN now opens your old default profile' if moved
+                       else "Nothing to move: that browser had no profiles yet.")
+                if moved and h == "thunderbird" and not shutil.which("thunderbird"):
+                    apps = list(apps) + ["thunderbird"]
+            elif h == "bookmarks":
+                groups = []
+                for p in paths:
+                    try:
+                        name = browsers_in([p])[0] if browsers_in([p]) else "Chromium"
+                        prof = Path(p).parent.name
+                        sub = chromium_bookmarks(root / p)
+                        if sub:
+                            groups.append((f"{name}" + ("" if prof in ("User Data", "Opera Stable") or prof == Path(p).parts[0] else f" · {prof}"), sub))
+                    except (ValueError, OSError):
+                        continue
+                n = sum(count_urls(nodes) for _, g in groups for _, nodes in g)
+                if not n:
+                    result(iid, True, "No bookmarks in those browsers."); continue
+                flat = [(f"From {title}", [("folder", gt, nodes) for gt, nodes in g]) for title, g in groups]
+                doc = bookmarks_html([(t, nodes) for t, nodes in flat])
+                keep = dest_home() / ".local/share/riven/move" / f"bookmarks-from-{osname}.html"
+                keep.parent.mkdir(parents=True, exist_ok=True)
+                keep.write_text(doc)
+                if not wait_closed("firefox"):
+                    result(iid, True, f"{n} bookmarks saved to {keep}; close LibreWolf and use Bookmarks → Manage → Import from HTML.", file=str(keep)); continue
+                prof = firefox_default_profile()
+                if profile_has_own_bookmarks(prof):
+                    result(iid, True, f"{n} bookmarks are ready: in LibreWolf open Bookmarks → Manage bookmarks → Import and Backup → "
+                                      f"Import Bookmarks from HTML and pick {keep} (your LibreWolf already has its own bookmarks, so RIVEN does not replace them).",
+                           file=str(keep))
+                else:
+                    (prof / "bookmarks.html").write_text(doc)
+                    set_pref(prof, "browser.places.importBookmarksHTML", True)
+                    result(iid, True, f"{n} bookmarks added to LibreWolf (they appear the next time LibreWolf opens).")
+            elif h == "passwords":
+                entries = []
+                for p in paths:
+                    try:
+                        entries += read_password_csv(root / p)
+                    except (OSError, csv.Error):
+                        pass
+                if not entries:
+                    result(iid, False, "No passwords found in the export file(s)."); continue
+                if not wait_closed("firefox"):
+                    result(iid, False, "LibreWolf is still open: close it and move the passwords again."); continue
+                added, dup = import_logins(firefox_default_profile(), entries)
+                for p in paths:
+                    wipe(root / p)
+                result(iid, True, f"{added} passwords added to LibreWolf" + (f", {dup} were already there" if dup else "") +
+                       ". The export file was wiped; also delete it on your old computer.")
+            elif h == "wifi":
+                nets, skipped = [], 0
+                for p in paths:
+                    for x in sorted((root / p).glob("*.xml")):
+                        n = parse_wlan_profile(x)
+                        if n:
+                            nets.append(n)
+                        else:
+                            skipped += 1
+                        wipe(x)
+                ok_n = fails = 0
+                for n in nets:
+                    ok, _ = add_wifi(n, dry_wifi)
+                    ok_n += ok; fails += not ok
+                result(iid, fails == 0, f"{ok_n} Wi-Fi networks saved" + (f", {fails} could not be added" if fails else "") +
+                       (f", {skipped} work/school networks skipped (they need your login)" if skipped else ""))
+            elif h == "ssh":
+                dst = dest_home() / ".ssh"
+                dst.mkdir(mode=0o700, parents=True, exist_ok=True)
+                st = {"copied": 0, "skipped": 0, "renamed": 0, "errors": []}
+                for p in paths:
+                    src = root / p
+                    kh = src / "known_hosts"
+                    if kh.is_file() and (dst / "known_hosts").is_file():
+                        old = (dst / "known_hosts").read_text(errors="replace").splitlines()
+                        new = [l for l in kh.read_text(errors="replace").splitlines() if l and l not in old]
+                        (dst / "known_hosts").write_text("\n".join(old + new) + "\n")
+                        merge_tree(src, dst, osname, prog, stats=st, skip=frozenset({"known_hosts"}))
+                    else:
+                        merge_tree(src, dst, osname, prog, stats=st)
+                os.chmod(dst, 0o700)
+                for f in dst.iterdir():
+                    if f.is_file():
+                        os.chmod(f, 0o644 if f.name.endswith(".pub") or f.name.startswith("known_hosts") else 0o600)
+                result(iid, not st["errors"], f'{st["copied"]} SSH files moved')
+            elif h == "git":
+                dst = dest_home() / ".gitconfig"
+                target = dst if not dst.exists() else dest_home() / f".gitconfig-from-{osname}"
+                text = (root / paths[0]).read_text(errors="replace")
+                text = re.sub(r"(?im)^\s*(helper\s*=\s*(manager|manager-core|wincred|osxkeychain).*)$", r"# \1  (Windows/macOS only, disabled by RIVEN Move)", text)
+                target.write_text(text)
+                result(iid, True, "Git settings moved" if target == dst else f"Git settings saved as {target.name} (you already had some)")
+            elif h == "fonts":
+                dst = dest_home() / ".local/share/fonts" / f"from-{osname}"
+                st = {"copied": 0, "skipped": 0, "renamed": 0, "errors": []}
+                for p in paths:
+                    merge_tree(root / p, dst, osname, prog, stats=st)
+                if shutil.which("fc-cache"):
+                    subprocess.run(["fc-cache", "-f", str(dst)], capture_output=True)
+                result(iid, True, f'{st["copied"]} fonts installed')
+            elif h == "wallpaper":
+                dst = xdg_dest("@PICTURES") / "Wallpapers" / f"wallpaper-from-{osname}.jpg"
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / paths[0], dst)
+                cfg = dest_home() / ".config/riven/shell.json"
+                try:
+                    s = json.loads(cfg.read_text()) if cfg.exists() else {}
+                except ValueError:
+                    s = {}
+                s["wallpaper"] = "image:" + str(dst)
+                cfg.parent.mkdir(parents=True, exist_ok=True)
+                cfg.write_text(json.dumps(s, indent=1))
+                result(iid, True, "Wallpaper set")
+            elif h == "vscode":
+                st = {"copied": 0, "skipped": 0, "renamed": 0, "errors": []}
+                for base in (dest_home() / ".config/Code/User", dest_home() / ".var/app/com.visualstudio.code/config/Code/User"):
+                    for p in paths:
+                        merge_tree(root / p, base, osname, prog, stats=st, skip=frozenset({"workspaceStorage", "History", "globalStorage"}))
+                result(iid, True, "VS Code settings, keybindings and snippets moved")
+        except SpaceLow as e:
+            stopped = str(e)
+            emit({"type": "error", "message": stopped})
+            result(iid, False, stopped)
+        except (MoveError, OSError, ValueError) as e:
+            result(iid, False, str(e))
+    if stopped:
+        return report        # no app installs either: they need room too
+    # KeePass databases found among the moved files: make sure KeePassXC is there to open them
+    if any(i.startswith("files.") for i in items) and "keepassxc" not in apps and not shutil.which("keepassxc"):
+        for i in items:
+            if i.startswith("files.") and ITEM_BY_ID[i]["dest"].startswith("@"):
+                base = xdg_dest(ITEM_BY_ID[i]["dest"])
+                if base.is_dir() and next(base.rglob("*.kdbx"), None):
+                    apps = list(apps) + ["keepassxc"]
+                    break
+    if apps:
+        report += install_apps(apps, flathub, catalog)
+    return report
+
+
+def install_apps(app_ids, flathub, catalog=None):
+    catalog = {a["id"]: a for a in (catalog if catalog is not None else load_apps())}
+    report, apt, flat = [], [], []
+
+    def result(iid, ok, message, **extra):
+        r = {"type": "result", "id": "app." + iid, "ok": ok, "message": message}; r.update(extra)
+        report.append(r); emit(r)
+    for iid in dict.fromkeys(app_ids):
+        a = catalog.get(iid)
+        if not a:
+            result(iid, False, "This app is no longer in the Move catalog. Review it in the Store.")
+            continue
+        how, target = next(iter(a["install"].items()))
+        if how == "apt":
+            apt.append((iid, target))
+        elif how == "flatpak":
+            if flathub:
+                flat.append((iid, target))
+            else:
+                result(iid, False, f"{a['name']} comes from Flathub, which was not chosen.")
+        elif how == "gaming":
+            result(iid, True, a.get("note") or f"Install {a['name']} from the Gaming Center.", action="gaming")
+        elif how == "web":
+            result(iid, True, a.get("note") or f"Open {target}", url=target, action="web")
+    if apt:
+        free, total = fs_space("/")
+        if free <= reserve_for(total):
+            for iid, _ in apt:
+                result(iid, False, f"{catalog[iid]['name']}: free up space and retry.")
+            apt.clear()
+    if apt:
+        emit({"type": "stage", "stage": "apps", "label": f"Installing {len(apt)} apps from Debian"})
+        r = subprocess.run(["pkexec", ROOT_HELPER, "--json", "apt-install"] + [t for _, t in apt], capture_output=True, text=True)
+        status = {}
+        for line in r.stdout.splitlines():
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("type") == "package":
+                status[ev["name"]] = ev.get("ok", False)
+        for iid, t in apt:
+            name = catalog[iid]["name"]
+            if r.returncode in (126, 127):
+                result(iid, False, f"{name}: not installed (the administrator password was not given).")
+            else:
+                result(iid, status.get(t, False), f"{name} installed" if status.get(t) else f"{name} could not be installed (check the internet connection).")
+    if flat and not shutil.which("flatpak"):
+        for iid, _ in flat:
+            result(iid, False, f"{catalog[iid]['name']}: install Flatpak first.")
+        return report
+    if flat:
+        emit({"type": "stage", "stage": "apps", "label": f"Installing {len(flat)} apps from Flathub"})
+        remote = subprocess.run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"], capture_output=True)
+        if remote.returncode:
+            for iid, _ in flat:
+                result(iid, False, f"{catalog[iid]['name']}: could not connect to Flathub. Check your connection and retry.")
+            return report
+        for iid, t in flat:
+            emit({"type": "stage", "stage": "apps", "label": f"Installing {catalog[iid]['name']}"})
+            free, total = fs_space(dest_home())
+            if free <= reserve_for(total):
+                result(iid, False, f"{catalog[iid]['name']}: free up space and retry.")
+                continue
+            r = subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", t], capture_output=True, text=True)
+            result(iid, r.returncode == 0, f"{catalog[iid]['name']} installed" if r.returncode == 0 else
+                   f"{catalog[iid]['name']} could not be installed: {(r.stderr or r.stdout).strip().splitlines()[-1:] or ['unknown error']}"[:200])
+        # RIVEN's GTK 3 theme for these apps (as the Store does after an install); failure is harmless
+        subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", "--or-update", "flathub", "org.gtk.Gtk3theme.Breeze"],
+                       capture_output=True)
+    return report
+
+
+def save_report(report, label):
+    try:          # a full disk must not turn a finished move into a crash
+        d = dest_home() / ".local/state/riven/move"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "last-move.json").write_text(json.dumps({"time": int(time.time()), "from": label, "results": report}, indent=1))
+    except OSError:
+        pass
+
+
+# ============================================================================== sources on this computer's disks
+SKIP_MOUNTS = ("/", "/boot", "/boot/efi", "/home", "/run/live/medium", "/usr", "/var")
+
+
+def sources():
+    try:
+        tree = json.loads(subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,FSTYPE,LABEL,SIZE,MOUNTPOINTS,TYPE,HOTPLUG"],
+                                         capture_output=True, text=True, check=True).stdout)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        tree = {"blockdevices": []}
+    out = []
+
+    def walk(devs):
+        for d in devs:
+            walk(d.get("children") or [])
+            fs = (d.get("fstype") or "").lower()
+            mps = [m for m in (d.get("mountpoints") or []) if m]
+            if fs not in ("ntfs", "ntfs3", "ext4", "ext3", "btrfs", "xfs", "exfat", "vfat", "bitlocker", "apfs", "hfsplus", "f2fs"):
+                continue
+            if any(m in SKIP_MOUNTS or m.startswith("/run/live") for m in mps) or int(d.get("size") or 0) < 2 * 1024**3:
+                continue
+            out.append(describe_source(d, fs, mps[0] if mps else ""))
+    walk(tree.get("blockdevices", []))
+    for s in out:
+        emit(dict(type="source", **s))
+    emit({"type": "done", "message": f"{len(out)} disks or partitions found."})
+    return out
+
+
+def describe_source(d, fs, mp):
+    guess = {"ntfs": "windows", "ntfs3": "windows", "bitlocker": "windows", "apfs": "mac", "hfsplus": "mac",
+             "exfat": "drive", "vfat": "drive"}.get(fs, "linux")
+    s = {"device": d.get("path"), "fstype": fs, "label": d.get("label") or "", "bytes": int(d.get("size") or 0),
+         "removable": bool(d.get("hotplug")), "mountpoint": mp, "kind": guess, "users": [], "note": ""}
+    if fs == "bitlocker":
+        s["note"] = "Locked with BitLocker: move over the network from Windows instead (or turn BitLocker off there)."
+    elif guess == "mac":
+        s["note"] = "Linux cannot read Mac disks yet: move over the network from the Mac instead."
+    elif mp:
+        s.update(detect_system(mp))
+    return s
+
+
+def detect_system(mp):
+    m = Path(mp)
+    users = []
+    if (m / "Windows/System32").is_dir() or (m / "Users").is_dir():
+        kind = "windows"
+        try:
+            for u in sorted((m / "Users").iterdir()):
+                if u.is_dir() and not u.is_symlink() and u.name not in ("Default", "Default User", "Public", "All Users", "defaultuser0", "WDAGUtilityAccount"):
+                    users.append({"name": u.name, "home": str(u)})
+        except OSError:
+            pass
+        system = str(m) if (m / "Windows").is_dir() else ""
+    elif (m / "etc/os-release").exists() or (m / "home").is_dir():
+        kind = "linux"
+        try:
+            for u in sorted((m / "home").iterdir()):
+                if u.is_dir() and not u.is_symlink() and u.name != "lost+found":
+                    users.append({"name": u.name, "home": str(u)})
+        except OSError:
+            pass
+        system = str(m) if (m / "etc").is_dir() else ""
+    else:
+        kind, system = "drive", ""
+        try:   # a separate /home partition, or a backup of home folders
+            for u in sorted(m.iterdir()):
+                if u.is_dir() and not u.is_symlink() and guess_os(u) in ("windows", "linux", "mac"):
+                    users.append({"name": u.name, "home": str(u), "os": guess_os(u)})
+        except OSError:
+            pass
+    return {"kind": kind, "users": users, "system": system}
+
+
+def fstab_link_mount(device, fstab="/etc/fstab"):
+    """The persistent read-only mountpoint riven-move-root set up for this device, if any."""
+    try:
+        uuid = subprocess.run(["lsblk", "-ndo", "UUID", device], capture_output=True, text=True, timeout=10).stdout.strip()
+        lines = Path(fstab).read_text().splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in lines:
+        f = line.split()
+        if uuid and len(f) >= 2 and f[0] == f"UUID={uuid}" and f[1].startswith(LINK_BASE):
+            return f[1].replace("\\040", " ")
+    return ""
+
+
+def mount(device):
+    if not re.fullmatch(r"/dev/[A-Za-z0-9/_-]+", device or ""):
+        raise MoveError("not a device name")
+    mp = fstab_link_mount(device)
+    if mp:            # already linked for good: opening the folder mounts it (read-only automount)
+        try:
+            os.listdir(mp)
+            info = detect_system(mp)
+            emit(dict(type="mounted", device=device, mountpoint=mp, **info))
+            return mp
+        except OSError:
+            pass
+    r = subprocess.run(["udisksctl", "mount", "-b", device, "-o", "ro"], capture_output=True, text=True)
+    m = re.search(r" at (/\S+)", r.stdout)
+    if r.returncode != 0 or not m:
+        if "AlreadyMounted" in r.stderr:
+            mp = re.search(r"mounted at [`'](.+?)[`']", r.stderr)
+            if mp:
+                m = mp
+            else:
+                raise MoveError("already open")
+        else:
+            raise MoveError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else "could not open it")
+    mp = m.group(1).rstrip(".")
+    info = detect_system(mp)
+    emit(dict(type="mounted", device=device, mountpoint=mp, **info))
+    return mp
+
+
+# ============================================================================== receiving over the home network
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def lan_addresses():
+    try:
+        data = json.loads(subprocess.run(["ip", "-j", "-4", "addr"], capture_output=True, text=True).stdout or "[]")
+    except (OSError, ValueError):
+        data = []
+    out = []
+    for iface in data:
+        name = iface.get("ifname", "")
+        if name == "lo" or name.startswith(("docker", "virbr", "veth", "br-", "tun", "wg", "tailscale", "zt")):
+            continue
+        for a in iface.get("addr_info", []):
+            ip = a.get("local")
+            if ip and ipaddress.ip_address(ip).is_private:
+                out.append(ip)
+    return out
+
+
+def sender_catalog(osname):
+    """Lines for the sender scripts: id|group|kind|relative path|pattern."""
+    lines = []
+    for it in ITEMS:
+        if it["id"] in ("files.folder", "files.workcloud", "files.loose"):
+            continue
+        for rel in it["src"].get(osname, []):
+            if rel.startswith("_riven"):
+                continue
+            lines.append("|".join([it["id"], it["group"], it.get("kind", "dir"), rel, it.get("pattern", "").replace("(?i)", "")]))   # senders match case-insensitively
+    return "\n".join(lines)
+
+
+class ChunkedReader(io.RawIOBase):
+    def __init__(self, f):
+        self.f, self.left, self.eof = f, 0, False
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        if self.eof:
+            return 0
+        if self.left == 0:
+            line = self.f.readline(1024)
+            if not line:
+                raise OSError("connection closed")
+            size = int(line.split(b";")[0].strip() or b"0", 16)
+            if size == 0:
+                while self.f.readline(1024) not in (b"\r\n", b"\n", b""):
+                    pass
+                self.eof = True
+                return 0
+            self.left = size
+        data = self.f.read(min(len(b), self.left))
+        if not data:
+            raise OSError("connection closed")
+        b[:len(data)] = data
+        self.left -= len(data)
+        if self.left == 0:
+            self.f.readline(8)
+        return len(data)
+
+
+class LimitedReader(io.RawIOBase):
+    def __init__(self, f, n):
+        self.f, self.left = f, n
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        if self.left <= 0:
+            return 0
+        data = self.f.read(min(len(b), self.left))
+        b[:len(data)] = data
+        self.left -= len(data)
+        return len(data)
+
+
+class CountingReader(io.RawIOBase):
+    def __init__(self, raw, cb):
+        self.raw, self.cb, self.n = raw, cb, 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        n = self.raw.readinto(b)
+        self.n += n or 0
+        self.cb(self.n)
+        return n
+
+
+def extract_item(stream, dest, allowed, guard=None):
+    """Stream a tar into dest, accepting only regular files and folders under the declared paths.
+    guard (SpaceGuard): raises SpaceLow before a file that would eat into the reserve."""
+    allowed = [a.strip("/") for a in allowed]
+    count = 0
+
+    def ok_name(name):
+        n = name.replace("\\", "/")
+        while n.startswith("./"):
+            n = n[2:]
+        return any(a in (".", "") or n == a or n.startswith(a + "/") for a in allowed)
+    with tarfile.open(fileobj=stream, mode="r|*") as tf:
+        for m in tf:
+            if not (m.isfile() or m.isdir()) or not ok_name(m.name) or not safe_rel(m.name.replace("\\", "/")):
+                continue
+            try:
+                m = tarfile.data_filter(m, str(dest))
+            except tarfile.FilterError:
+                continue
+            m.mode = (m.mode | 0o600) & 0o755 if m.isfile() else 0o755
+            if guard is not None and m.isfile():
+                guard.before(m.size)
+            tf.extract(m, dest, filter="fully_trusted", set_attrs=True)
+            count += 1
+    return count
+
+
+PAGE_CSS = ("*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#09090F;color:#E8E5F0;"
+            "font:16px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif;padding:24px}main{max-width:560px;width:100%}"
+            "h1{font-size:30px;margin:0 0 6px}p{color:#B4B1C4;margin:6px 0}.mark{width:56px;height:56px;border-radius:16px;"
+            "background:linear-gradient(135deg,#A879FF,#713BDE);display:grid;place-items:center;font-weight:800;font-size:28px;margin-bottom:18px}"
+            "a.btn,button{display:block;width:100%;text-align:center;padding:16px;border-radius:14px;border:0;margin:12px 0;font:inherit;"
+            "font-weight:600;text-decoration:none;cursor:pointer;background:#1F1F2C;color:#E8E5F0;border:1px solid #2E2D40}"
+            "a.btn.main{background:#713BDE;border-color:#713BDE;color:#fff}input{width:100%;padding:16px;border-radius:14px;border:1px solid #2E2D40;"
+            "background:#171722;color:#E8E5F0;font:600 26px ui-monospace,monospace;letter-spacing:.3em;text-transform:uppercase;text-align:center}"
+            "code{display:block;background:#171722;border:1px solid #2E2D40;border-radius:12px;padding:12px;font-size:13px;word-break:break-all;color:#E8E5F0}"
+            "small{color:#8C89A0}ol{color:#B4B1C4;padding-left:20px}")
+
+
+def landing_page():
+    return ("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<title>RIVEN Move</title><style>{PAGE_CSS}</style><main><div class=mark>R</div><h1>Move to RIVEN</h1>"
+            "<p>Type the code shown in RIVEN Move on your RIVEN computer.</p>"
+            "<form onsubmit=\"location.href='/'+document.getElementById('c').value.trim().toUpperCase();return false\">"
+            "<input id=c maxlength=6 autocomplete=off autofocus placeholder='······'><button>Continue</button></form></main></html>")
+
+
+def download_page(base, ua):
+    ua = (ua or "").lower()
+    guess = "windows" if "windows" in ua else "mac" if ("mac os" in ua or "macintosh" in ua) else "linux"
+    cmd_mac = f'sh -c "$(curl -fsSL {base}/send.sh)"'
+    blocks = {
+        "windows": (f"<a class='btn main' href='{base}/RIVEN-Move.cmd' download>Download for Windows</a>"
+                    "<ol><li>Open the downloaded <b>RIVEN-Move.cmd</b> (if Windows asks, choose <i>Keep</i> and <i>Run</i>).</li>"
+                    "<li>A window opens and shows what it found.</li><li>Go back to your RIVEN computer and press <b>Move everything</b>.</li></ol>"),
+        "mac": (f"<a class='btn main' href='{base}/RIVEN-Move-Mac.zip' download>Download for Mac</a>"
+                "<ol><li>Open Downloads and <b>right-click RIVEN Move.command → Open</b> (macOS asks once because it is not from the App Store).</li>"
+                "<li>Allow access to your folders when asked.</li><li>Go back to your RIVEN computer and press <b>Move everything</b>.</li></ol>"
+                f"<p><small>Or paste this into Terminal:</small></p><code>{html.escape(cmd_mac)}</code>"),
+        "linux": (f"<a class='btn main' href='{base}/riven-move.sh' download>Download for Linux</a>"
+                  f"<p><small>Then run it in a terminal, or simply paste this:</small></p><code>{html.escape(cmd_mac)}</code>"),
+    }
+    others = "".join(f"<a class=btn href='#' onclick=\"document.getElementById('{k}').hidden=false;return false\">{n}</a>"
+                     for k, n in (("windows", "I use Windows"), ("mac", "I use a Mac"), ("linux", "I use Linux")) if k != guess)
+    sections = "".join(f"<section id={k} {'' if k == guess else 'hidden'}>{v}</section>" for k, v in blocks.items())
+    return ("<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            f"<title>RIVEN Move</title><style>{PAGE_CSS}</style><main><div class=mark>R</div><h1>Move to RIVEN</h1>"
+            "<p>Connected to your RIVEN computer. One download, one double-click: your files, passwords, browser and apps come over "
+            "your home network, straight to RIVEN.</p>" + sections + "<p style='margin-top:22px'><small>Not this computer?</small></p>" + others +
+            "</main></html>")
+
+
+def windows_launcher(base):
+    return ("@echo off\r\ntitle RIVEN Move\r\n"
+            f'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm {base}/send.ps1 | iex"\r\n'
+            "echo.\r\npause\r\n").encode()
+
+
+def mac_launcher_zip(base):
+    import zipfile
+    buf = io.BytesIO()
+    script = f'#!/bin/sh\nclear\nsh -c "$(curl -fsSL {base}/send.sh)"\necho\nread -r -p "Press Enter to close." _\n'
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("RIVEN Move.command")
+        zi.external_attr = (0o100755 << 16)           # executable after unzipping
+        z.writestr(zi, script)
+    return buf.getvalue()
+
+
+class Receiver:
+    def __init__(self, port=PORT, code=None, host="0.0.0.0", staging=None, auto_plan=None, flathub_default=True):
+        self.code = code or "".join(secrets.choice(CODE_ALPHABET) for _ in range(6))
+        self.port, self.host = port, host
+        self.staging = Path(staging) if staging else dest_home() / ".local/share/riven/move/incoming" / time.strftime("%Y%m%d-%H%M%S")
+        (self.staging / "home").mkdir(parents=True, exist_ok=True)
+        os.chmod(self.staging, 0o700)
+        self.manifest = None
+        self.plan = None          # {"items": [...], "apps": [...], "flathub": bool}
+        self.cancelled = False
+        self.failures = 0
+        self.done = threading.Event()
+        self.errors = []
+        self.received = set()
+        self.auto_plan = auto_plan
+        self.server = None
+        self.space_override = None      # (free, total) in tests
+        self.guard = None
+        self.stop_reason = ""
+
+    # ---- the scripts the old computer runs
+    def script(self, name, base):
+        tpl = (SHARE / name).read_text()
+        osname = "windows" if name.endswith(".ps1") else "unix"
+        cats = {"windows": sender_catalog("windows")} if osname == "windows" else {"mac": sender_catalog("mac"), "linux": sender_catalog("linux")}
+        out = tpl.replace("@@BASE@@", base)
+        for k, v in cats.items():
+            out = out.replace(f"@@ITEMS_{k.upper()}@@", v)
+        return out
+
+    def commands(self, ip):
+        base = f"http://{ip}:{self.port}/{self.code}"
+        return {"windows": f'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm {base}/send.ps1 | iex"',
+                "mac": f'sh -c "$(curl -fsSL {base}/send.sh)"', "linux": f'sh -c "$(curl -fsSL {base}/send.sh)"'}
+
+    def space(self):
+        return self.space_override if self.space_override is not None else fs_space(self.staging)
+
+    def set_plan(self, plan):
+        """Accept the chosen items only if they fit (they arrive in the staging folder in this home first).
+        -> True when receiving can start."""
+        chosen = [i for i in plan.get("items", []) if i in (self.manifest_ids())]
+        free, total = self.space()
+        sp = space_plan((self.manifest or {}).get("items", []), {i: "copy" for i in chosen}, free, total)
+        emit(dict(type="space", **sp, message=space_message(sp)))
+        if not sp["fits"]:
+            emit({"type": "error", "message": space_message(sp) + " Nothing was moved."})
+            return False
+        self.plan = {"items": chosen, "apps": list(plan.get("apps", [])), "flathub": bool(plan.get("flathub", True))}
+        self.guard = SpaceGuard(self.staging, sp["reserve"])
+        return True
+
+    def manifest_ids(self):
+        return {i["id"] for i in (self.manifest or {}).get("items", [])}
+
+    def manifest_paths(self, iid):
+        for i in (self.manifest or {}).get("items", []):
+            if i["id"] == iid:
+                return [p for p in i.get("paths", []) if safe_rel(p)]
+        return []
+
+    def handle_manifest(self, m):
+        osname = m.get("os") if m.get("os") in ("windows", "mac", "linux") else "linux"
+        items = []
+        for it in m.get("items", []):
+            cat = ITEM_BY_ID.get(it.get("id"))
+            paths = [p.replace("\\", "/") for p in it.get("paths", []) if isinstance(p, str) and safe_rel(p.replace("\\", "/"))]
+            if not cat or not paths:
+                continue
+            ev = {"type": "item", "id": cat["id"], "group": cat["group"], "label": cat["label"], "detail": cat.get("detail", ""),
+                  "paths": paths, "bytes": int(it.get("bytes") or 0), "files": int(it.get("files") or 0), "default": True}
+            if cat["id"] == "browser.chromium":
+                names = browsers_in(paths)
+                ev["label"] = " · ".join(names) + " bookmarks" if names else ev["label"]
+            items.append(ev)
+        if m.get("wifi"):
+            cat = ITEM_BY_ID["settings.wifi"]
+            items.append({"type": "item", "id": cat["id"], "group": cat["group"], "label": cat["label"],
+                          "detail": f'{int(m.get("wifi") or 0)} networks', "paths": ["_riven/wifi"], "bytes": 0, "files": int(m.get("wifi") or 0),
+                          "default": True})
+        apps = match_apps([a for a in m.get("apps", []) if isinstance(a, str)][:3000])
+        for ev in items:
+            ev.update(linkable=False, big=[], big_bytes=0, big_files=0)
+        space_ev = plan_defaults(items, self.space())
+        self.manifest = {"os": osname, "host": str(m.get("host", ""))[:64], "user": str(m.get("user", ""))[:64], "items": items, "apps": apps}
+        (self.staging / "manifest.json").write_text(json.dumps(self.manifest))
+        emit({"type": "paired", "os": osname, "host": self.manifest["host"], "user": self.manifest["user"]})
+        for ev in items:
+            emit(ev)
+        emit(space_ev)
+        mark_installed(apps)
+        emit({"type": "apps", "apps": apps})
+        emit({"type": "review", "message": f"Choose what to move from {self.manifest['host'] or OS_NAMES[osname]}."})
+        if self.auto_plan is not None:
+            self.set_plan(self.auto_plan(self.manifest))
+
+    def handler(self):
+        rx = self
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+            server_version = "RIVEN-Move"
+
+            def log_message(self, *a):
+                pass
+
+            def reply(self, code, body, ctype="application/json"):
+                data = body if isinstance(body, bytes) else (json.dumps(body) if ctype == "application/json" else body).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def route(self):
+                ip = ipaddress.ip_address(self.client_address[0].split("%")[0])
+                if not (ip.is_private or ip.is_loopback or ip.is_link_local):
+                    self.reply(403, {"error": "only devices on your home network"}); return None
+                parts = self.path.split("?")[0].strip("/").split("/")
+                if not parts or parts == [""] or parts == ["favicon.ico"]:
+                    self.reply(200, landing_page(), "text/html; charset=utf-8"); return None
+                if rx.failures >= 25 or rx.cancelled:
+                    self.reply(403, {"error": "pairing closed"}); return None
+                if not hmac.compare_digest(parts[0].upper(), rx.code):
+                    rx.failures += 1
+                    if rx.failures >= 25:
+                        emit({"type": "error", "message": "Too many wrong pairing codes: receiving stopped. Start again in RIVEN Move."})
+                    self.reply(404, {"error": "wrong code"}); return None
+                return parts[1:]
+
+            def download(self, data, name, ctype):
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def body_stream(self):
+                if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
+                    return ChunkedReader(self.rfile)
+                return LimitedReader(self.rfile, int(self.headers.get("Content-Length") or 0))
+
+            def do_GET(self):
+                p = self.route()
+                if p is None:
+                    return
+                base = f"http://{self.headers.get('Host', '')}/{rx.code}"
+                if p == []:
+                    emit({"type": "visitor", "message": "Someone opened the RIVEN Move page"})
+                    self.reply(200, download_page(base, self.headers.get("User-Agent")), "text/html; charset=utf-8")
+                elif p == ["RIVEN-Move.cmd"]:
+                    self.download(windows_launcher(base), "RIVEN-Move.cmd", "application/octet-stream")
+                elif p == ["RIVEN-Move-Mac.zip"]:
+                    self.download(mac_launcher_zip(base), "RIVEN-Move-Mac.zip", "application/zip")
+                elif p == ["riven-move.sh"]:
+                    self.download(rx.script("send.sh", base).encode(), "riven-move.sh", "text/x-shellscript")
+                elif p == ["send.sh"]:
+                    self.reply(200, rx.script("send.sh", base), "text/plain; charset=utf-8")
+                elif p == ["send.ps1"]:
+                    self.reply(200, rx.script("send.ps1", base), "text/plain; charset=utf-8")
+                elif p == ["plan"]:
+                    if rx.cancelled:
+                        self.reply(200, {"state": "cancel"})
+                    elif rx.plan is None:
+                        self.reply(200, {"state": "wait"})
+                    else:
+                        self.reply(200, {"state": "go", "items": rx.plan["items"],
+                                         "wifi": "settings.wifi" in rx.plan["items"]})
+                else:
+                    self.reply(404, {"error": "not found"})
+
+            def do_POST(self):
+                p = self.route()
+                if p is None:
+                    return
+                raw = io.BufferedReader(self.body_stream()).read(4 * 1024 * 1024)
+                try:
+                    body = json.loads(raw.decode("utf-8-sig", errors="replace") or "{}")
+                except ValueError:
+                    self.reply(400, {"error": "bad json"}); return
+                if p == ["manifest"]:
+                    rx.handle_manifest(body); self.reply(200, {"ok": True})
+                elif p == ["done"]:
+                    rx.errors += [str(e)[:200] for e in body.get("errors", [])][:50]
+                    self.reply(200, {"ok": True}); rx.done.set()
+                elif p == ["log"]:
+                    emit({"type": "sender", "message": str(body.get("message", ""))[:200]}); self.reply(200, {"ok": True})
+                else:
+                    self.reply(404, {"error": "not found"})
+
+            def do_PUT(self):
+                p = self.route()
+                if p is None:
+                    return
+                if len(p) != 2 or p[0] != "item" or rx.plan is None or p[1] not in rx.plan["items"]:
+                    self.reply(403, {"error": "not chosen"}); return
+                iid = p[1]
+                allowed = rx.manifest_paths(iid)
+                dest = rx.staging / ("" if iid == "settings.wifi" else "home")
+                if iid == "settings.wifi":
+                    allowed = ["wifi"]
+                    dest = rx.staging / "_riven"
+                dest.mkdir(parents=True, exist_ok=True)
+                last = [0.0]
+
+                def tick(n):
+                    now = time.monotonic()
+                    if now - last[0] > 0.4:
+                        last[0] = now
+                        emit({"type": "receiving", "id": iid, "bytes": n})
+                try:
+                    n = extract_item(io.BufferedReader(CountingReader(self.body_stream(), tick), 1 << 20), dest, allowed, rx.guard)
+                    rx.received.add(iid)
+                    emit({"type": "received", "id": iid, "files": n})
+                    self.reply(200, {"ok": True, "files": n})
+                except SpaceLow:
+                    # Stop everything: the sender sees "cancel" on its next /plan, the staging folder is removed.
+                    rx.stop_reason = (f"Stopped receiving: only {human(max(rx.guard.free, 0))} is left free on this computer. "
+                                      "Nothing was moved; choose fewer things to move.")
+                    emit({"type": "error", "message": rx.stop_reason})
+                    rx.cancelled = True
+                    self.close_connection = True
+                    try:
+                        self.reply(507, {"error": "this computer's disk is almost full"})
+                    except OSError:
+                        pass
+                    rx.done.set()
+                except (tarfile.TarError, OSError, ValueError) as e:
+                    emit({"type": "warning", "id": iid, "message": f"{iid}: {e}"})
+                    self.close_connection = True
+                    try:
+                        self.reply(500, {"error": str(e)[:200]})
+                    except OSError:
+                        pass
+        return H
+
+    def start(self):
+        self.server = ThreadingHTTPServer((self.host, self.port), self.handler())
+        self.server.daemon_threads = True
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def stop(self):
+        if self.server:
+            self.server.shutdown(); self.server.server_close()
+
+    def finish(self, label=None):
+        """After the sender is done: apply what arrived, then remove the staging folder."""
+        m = self.manifest or {"os": "linux", "host": ""}
+        items = {}
+        for iid in self.plan["items"]:
+            if iid not in self.received:
+                continue
+            items[iid] = ["_riven/wifi"] if iid == "settings.wifi" else self.manifest_paths(iid)
+        home = self.staging / "home"
+        if "settings.wifi" in items:
+            (home / "_riven").mkdir(exist_ok=True)
+            if (self.staging / "_riven/wifi").exists():
+                shutil.move(str(self.staging / "_riven/wifi"), str(home / "_riven/wifi"))
+        report = apply(home, m["os"], items, self.plan.get("apps", []), self.plan.get("flathub", True),
+                       label or m.get("host", ""), move_files=True)
+        for e in self.errors:
+            report.append({"type": "result", "id": "sender", "ok": False, "message": e})
+        shutil.rmtree(self.staging, ignore_errors=True)
+        return report
+
+
+def portguard(port):
+    """Ask riven-move-root to let home-network devices reach the port while this process runs."""
+    if subprocess.run(["systemctl", "is-active", "--quiet", "riven-firewall.service"]).returncode != 0:
+        return None, "firewall off"
+    p = subprocess.Popen(["pkexec", ROOT_HELPER, "--json", "portguard", str(port), str(os.getpid())],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    line = p.stdout.readline()
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        ev = {"type": "error", "message": "the administrator password was not given"}
+    if ev.get("type") != "open":
+        p.kill()
+        return None, ev.get("message", "")
+    return p, ""
+
+
+def serve(port):
+    rx = Receiver(port=port)
+    try:
+        rx.start()
+    except OSError as e:
+        raise MoveError(f"Could not listen on port {port}: {e.strerror or e}")
+    guard, why = portguard(rx.port)
+    if guard is None and why != "firewall off":
+        rx.stop()
+        raise MoveError("RIVEN's firewall blocks the other computer unless you allow it: " + (why or "cancelled"))
+    ips = lan_addresses()
+    if not ips:
+        emit({"type": "warning", "message": "This computer is not connected to a home network yet."})
+    links = [f"http://{ip}:{rx.port}/{rx.code}" for ip in ips]
+    host = socket.gethostname()
+    mdns = subprocess.run(["systemctl", "is-active", "--quiet", "avahi-daemon.service"]).returncode == 0
+    short = f"{host}.local:{rx.port}" if mdns and host and host != "localhost" else (f"{ips[0]}:{rx.port}" if ips else "")
+    emit({"type": "listening", "code": rx.code, "port": rx.port, "addresses": ips, "links": links, "short": short,
+          "commands": rx.commands(ips[0]) if ips else {}, "message": "Waiting for the other computer"})
+
+    def stdin_loop():
+        for line in sys.stdin:
+            try:
+                cmd = json.loads(line)
+            except ValueError:
+                continue
+            if cmd.get("cmd") == "plan" and rx.manifest and rx.plan is None:
+                if rx.set_plan(cmd):
+                    emit({"type": "stage", "stage": "receiving", "label": "Receiving from the other computer"})
+                else:          # does not fit: back to the review, nothing is received
+                    emit({"type": "review", "message": "Choose fewer things to move."})
+            elif cmd.get("cmd") == "cancel":
+                rx.cancelled = True; rx.done.set()
+        rx.cancelled = True; rx.done.set()
+    threading.Thread(target=stdin_loop, daemon=True).start()
+    rx.done.wait()
+    try:
+        if rx.cancelled or rx.plan is None:
+            emit({"type": "done", "ok": False, "message": rx.stop_reason or "Stopped."})
+            shutil.rmtree(rx.staging, ignore_errors=True)
+            return
+        time.sleep(0.5)
+        report = rx.finish()
+        save_report(report, rx.manifest.get("host", ""))
+        bad = [r for r in report if not r["ok"]]
+        emit({"type": "done", "ok": not bad, "message": "Selected items processed. Review the results." if not bad else f"Moved, with {len(bad)} things to check."})
+    finally:
+        rx.stop()
+        if guard:          # runs as root: it closes the port itself within 2 s of this process ending
+            try:
+                guard.terminate()
+            except OSError:
+                pass
+
+
+# ============================================================================== self test (also run inside the VM)
+def selftest():
+    """Builds fake old homes and moves them into a temporary RIVEN home. Prints MOVE-OK lines."""
+    checks = []
+
+    def check(name, ok, detail=""):
+        checks.append((name, bool(ok)))
+        emit({"type": "check", "name": name, "ok": bool(ok), "message": f"{name}: {'ok' if ok else 'FAIL'} {detail}".strip()})
+    old_home = os.environ.get("HOME")
+    # The temporary homes live in /tmp (a small RAM disk on RIVEN): the moves below pretend a roomy disk, and the
+    # space rule itself is checked with a pretend-small one.
+    global fs_space
+    real_fs_space = fs_space
+    fs_space = lambda path: (100 * GiB, 200 * GiB)
+    with tempfile.TemporaryDirectory(prefix="riven-move-") as td:
+        td = Path(td)
+        os.environ["HOME"] = str(td / "riven")
+        (td / "riven").mkdir()
+        win = td / "win/Users/Alex"
+        (win / "Documents/Taxes").mkdir(parents=True)
+        (win / "Documents/Taxes/2025.pdf").write_bytes(b"%PDF-1.4 test")
+        (win / "Documents/desktop.ini").write_text("[.ShellClassInfo]")
+        (win / "Pictures").mkdir(); (win / "Pictures/cat.jpg").write_bytes(b"\xff\xd8\xff" + b"x" * 1000)
+        (win / "Downloads").mkdir()
+        (win / "Downloads/Chrome Passwords.csv").write_text("name,url,username,password,note\nexample,https://example.com/login,alex,hunter2,\n"
+                                                             "bank,https://bank.example:8443/,alex@x,S3cret!,\n")
+        ff = win / "AppData/Roaming/Mozilla/Firefox"
+        (ff / "Profiles/abcd.default-release").mkdir(parents=True)
+        (ff / "profiles.ini").write_text("[Install308046B0AF4A39CB]\nDefault=Profiles/abcd.default-release\nLocked=1\n\n"
+                                         "[Profile0]\nName=default-release\nIsRelative=1\nPath=Profiles/abcd.default-release\n\n[General]\nStartWithLastProfile=1\nVersion=2\n")
+        (ff / "Profiles/abcd.default-release/prefs.js").write_text('user_pref("browser.startup.page", 3);\n')
+        (ff / "Profiles/abcd.default-release/compatibility.ini").write_text("[Compatibility]\nLastPlatformDir=C:\\Program Files\\Mozilla Firefox\n")
+        (ff / "Profiles/abcd.default-release/cache2").mkdir()
+        ch = win / "AppData/Local/Google/Chrome/User Data/Default"
+        ch.mkdir(parents=True)
+        (ch / "Bookmarks").write_text(json.dumps({"roots": {"bookmark_bar": {"type": "folder", "name": "Bookmarks bar", "children": [
+            {"type": "url", "name": "RIVEN", "url": "https://riven.example/", "date_added": "13350000000000000"},
+            {"type": "folder", "name": "News", "children": [{"type": "url", "name": "A <b>", "url": "https://news.example/?a=1&b=2"}]}]},
+            "other": {"type": "folder", "children": []}}}))
+        (win / ".ssh").mkdir(); (win / ".ssh/id_ed25519").write_text("KEY"); (win / ".ssh/id_ed25519.pub").write_text("PUB")
+        (win / ".gitconfig").write_text("[user]\n\tname = Alex\n[credential]\n\thelper = manager\n")
+        (win / "AppData/Roaming/Microsoft/Windows/Start Menu/Programs").mkdir(parents=True)
+        for n in ("Discord", "Spotify", "VLC media player", "Microsoft Edge", "Bitwarden", "Steam"):
+            (win / f"AppData/Roaming/Microsoft/Windows/Start Menu/Programs/{n}.lnk").write_text("")
+        (td / "riven/Documents/Taxes").mkdir(parents=True)
+        (td / "riven/Documents/Taxes/2025.pdf").write_bytes(b"different")
+
+        osname, items, apps = inspect(win, None, str(td / "win"), emit_events=False)
+        ids = {i["id"] for i in items}
+        check("detect-windows", osname == "windows")
+        check("inspect-items", {"files.documents", "files.pictures", "browser.firefox", "browser.chromium", "passwords.export",
+                                "settings.ssh", "settings.git"} <= ids, str(sorted(ids)))
+        check("apps-mapped", {"discord", "spotify", "vlc", "bitwarden", "steam"} <= {a["id"] for a in apps}
+              and not next(a for a in apps if a["id"] == "edge")["default"])
+        chosen = {i["id"]: i["paths"] for i in items}
+        small = apply(win, osname, {"files.documents": chosen["files.documents"]}, space=(1 * GiB, 30 * GiB))
+        check("space-refused", [r["id"] for r in small] == ["space"] and not small[0]["ok"]
+              and not (td / "riven/Documents/Taxes/2025 (from Windows).pdf").exists())
+        report = apply(win, osname, chosen, apps=[], flathub=False, label="Alex-PC")
+        R = td / "riven"
+        check("files", (R / "Pictures/cat.jpg").exists() and (R / "Documents/Taxes/2025 (from Windows).pdf").exists()
+              and (R / "Documents/Taxes/2025.pdf").read_bytes() == b"different" and not (R / "Documents/desktop.ini").exists())
+        cp = read_ini(R / ".librewolf/profiles.ini")
+        prof = firefox_default_profile(create=False)
+        check("firefox-profile", prof and (prof / "prefs.js").exists() and not (prof / "compatibility.ini").exists()
+              and not (prof / "cache2").exists() and any(cp.get(s, "Default", fallback="") == "1" for s in cp.sections()))
+        check("bookmarks-html", "news.example/?a=1&amp;b=2" in (prof / "bookmarks.html").read_text() and
+              'importBookmarksHTML", true' in (prof / "prefs.js").read_text() if prof and (prof / "bookmarks.html").exists() else False)
+        pw = next((r for r in report if r["id"] == "passwords.export"), {})
+        nss_ok = False
+        try:
+            nss = NSS(prof)
+            logins = json.loads((prof / "logins.json").read_text())["logins"]
+            got = {(l["hostname"], nss.decrypt(l["encryptedUsername"]), nss.decrypt(l["encryptedPassword"])) for l in logins}
+            nss.close()
+            nss_ok = got == {("https://example.com", "alex", "hunter2"), ("https://bank.example:8443", "alex@x", "S3cret!")}
+        except MoveError as e:
+            pw["message"] = str(e)
+        check("passwords-into-librewolf", nss_ok and not (win / "Downloads/Chrome Passwords.csv").exists(), pw.get("message", ""))
+        check("ssh", (R / ".ssh/id_ed25519").exists() and oct((R / ".ssh/id_ed25519").stat().st_mode)[-3:] == "600")
+        check("git", "# helper = manager" in (R / ".gitconfig").read_text())
+
+        # Wi-Fi profile parsing (no network change in the self test)
+        wf = td / "wlan.xml"
+        wf.write_text('<?xml version="1.0"?><WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1"><name>Home</name>'
+                      '<SSIDConfig><SSID><name>Home 5G</name></SSID></SSIDConfig><MSM><security><authEncryption><authentication>WPA2PSK'
+                      '</authentication><encryption>AES</encryption></authEncryption><sharedKey><keyType>passPhrase</keyType>'
+                      '<protected>false</protected><keyMaterial>pa ss&amp;word</keyMaterial></sharedKey></security></MSM></WLANProfile>')
+        check("wifi-parse", parse_wlan_profile(wf) == {"ssid": "Home 5G", "security": "wpa-psk", "psk": "pa ss&word"})
+
+        # Network: the real sender script (POSIX sh) from a fake Mac home over loopback
+        mac = td / "mac"
+        (mac / "Documents").mkdir(parents=True); (mac / "Documents/notes.txt").write_text("hello from mac")
+        (mac / "Movies").mkdir(); (mac / "Movies/clip.mov").write_bytes(b"\0" * 2048)
+        (mac / "Library/Application Support/Firefox").mkdir(parents=True)
+        (mac / "Library/Preferences").mkdir(parents=True)
+        os.environ["HOME"] = str(td / "riven2"); (td / "riven2").mkdir()
+        if shutil.which("curl") and shutil.which("tar") and (SHARE / "send.sh").exists():
+            rx = Receiver(port=0, host="127.0.0.1", staging=td / "staging",
+                          auto_plan=lambda m: {"items": [i["id"] for i in m["items"]], "apps": [], "flathub": False})
+            rx.start()
+            env = dict(os.environ, HOME=str(mac), RIVEN_MOVE_OS="mac", RIVEN_MOVE_AUTO="1")
+            script = rx.script("send.sh", f"http://127.0.0.1:{rx.port}/{rx.code}")
+            r = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=120)
+            rx.done.wait(30)
+            report2 = rx.finish("Mac") if rx.plan else []
+            rx.stop()
+            R2 = td / "riven2"
+            check("network-send", r.returncode == 0 and (R2 / "Documents/notes.txt").read_text() == "hello from mac"
+                  and (R2 / "Videos/clip.mov").stat().st_size == 2048, (r.stdout + r.stderr)[-300:].replace("\n", " | "))
+            check("staging-cleaned", not (td / "staging").exists())
+            # wrong code is refused
+            import urllib.request
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{rx.port}/WRONG1/send.sh", timeout=3)
+                refused = False
+            except Exception:
+                refused = True
+            check("wrong-code-refused", refused)
+        else:
+            check("network-send", False, "curl, tar or send.sh missing")
+    fs_space = real_fs_space
+    if old_home is not None:
+        os.environ["HOME"] = old_home
+    bad = [n for n, ok in checks if not ok]
+    emit({"type": "done", "ok": not bad, "message": "MOVE-OK" if not bad else "MOVE-FAIL " + ",".join(bad)})
+    return not bad
+
+
+# ============================================================================== main
+def main(argv=None):
+    global JSON
+    ap = argparse.ArgumentParser(prog="riven-move", description="RIVEN Move")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("sources")
+    sub.add_parser("mount").add_argument("device")
+    i = sub.add_parser("inspect"); i.add_argument("--root", required=True); i.add_argument("--os"); i.add_argument("--system")
+    a = sub.add_parser("apply")
+    a.add_argument("--root", required=True); a.add_argument("--os"); a.add_argument("--system")
+    a.add_argument("--items", default=""); a.add_argument("--apps", default=""); a.add_argument("--flathub", action="store_true")
+    a.add_argument("--label", default="")
+    a.add_argument("--link", default="", help="folders (ids) to link to Windows instead of copying")
+    s = sub.add_parser("serve"); s.add_argument("--port", type=int, default=PORT)
+    sub.add_parser("selftest")
+    ia = sub.add_parser("install-apps"); ia.add_argument("--apps", required=True); ia.add_argument("--flathub", action="store_true")
+    for sp in sub.choices.values():
+        sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    JSON = args.json
+    try:
+        if args.cmd == "sources":
+            sources()
+        elif args.cmd == "mount":
+            mount(args.device)
+        elif args.cmd == "inspect":
+            inspect(args.root, args.os, args.system)
+        elif args.cmd == "apply":
+            info = link_source(args.root)
+            osname, found, _ = inspect(args.root, args.os, args.system, emit_events=False, link_info=info)
+            links = {x for x in args.link.split(",") if x}
+            want = {x for x in args.items.split(",") if x} | links
+            chosen = {f["id"]: f["paths"] for f in found if f["id"] in want}
+            missing = sorted(want - chosen.keys())
+            report = apply(args.root, osname, chosen, [x for x in args.apps.split(",") if x], args.flathub, args.label or Path(args.root).name,
+                           links=links, scanned={f["id"]: f for f in found}, link_info=info)
+            for iid in missing:
+                entry = {"type": "result", "id": iid, "ok": False,
+                         "message": f"{iid} is no longer available. Reconnect the drive and scan again."}
+                emit(entry)
+                report.append(entry)
+            save_report(report, args.label or Path(args.root).name)
+            bad = [r for r in report if not r["ok"]]
+            refused = next((r["message"] for r in report if not r["ok"] and (r["id"] == "space" or r["message"].startswith("Stopped:"))), "")
+            emit({"type": "done", "ok": not bad, "message": refused or ("Selected items processed. Review the results." if not bad else f"Moved, with {len(bad)} things to check.")})
+        elif args.cmd == "serve":
+            serve(args.port)
+        elif args.cmd == "install-apps":
+            report = install_apps([x for x in args.apps.split(",") if x], args.flathub)
+            bad = [r for r in report if not r["ok"]]
+            emit({"type": "done", "ok": not bad, "message": "Installed." if not bad else f"{len(bad)} could not be installed."})
+        elif args.cmd == "selftest":
+            return 0 if selftest() else 1
+    except MoveError as e:
+        emit({"type": "error", "message": str(e)})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

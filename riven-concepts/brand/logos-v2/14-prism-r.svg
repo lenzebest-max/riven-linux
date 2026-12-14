@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs>
+  <linearGradient id="gv" gradientUnits="userSpaceOnUse" x1="20" y1="20" x2="180" y2="180"><stop offset="0" stop-color="#A879FF"/><stop offset="1" stop-color="#713BDE"/></linearGradient>
+  <linearGradient id="gs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#B4B1C4"/></linearGradient>
+  <radialGradient id="gm" cx=".4" cy=".35" r=".75"><stop offset="0" stop-color="#A879FF"/><stop offset="1" stop-color="#713BDE"/></radialGradient>
+</defs><clipPath id="pr"><path d="M50 30H112C140 30 156 48 156 72C156 92 144 106 126 111L158 170H130L100 113H76V170H50ZM76 52V92H110C123 92 130 84 130 72C130 60 123 52 110 52Z" clip-rule="evenodd"/></clipPath>
+      <g clip-path="url(#pr)"><rect width="200" height="200" fill="#713BDE"/>
+      <polygon points="40,20 170,20 100,90" fill="#A879FF"/><polygon points="40,20 100,90 40,180" fill="#8C5CF0"/>
+      <polygon points="100,90 170,20 170,120" fill="#5A2CC0"/><polygon points="100,90 170,120 170,190 90,190" fill="#A879FF" opacity=".7"/>
+      <polygon points="40,180 100,90 90,190" fill="#E8E5F0" opacity=".35"/></g></svg>

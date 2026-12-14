@@ -1,0 +1,795 @@
+#!/usr/bin/python3
+"""riven-games: the RIVEN Gaming Center back end.
+
+  riven-games library [--json]          installed games from Steam, Heroic (Epic/GOG) and Lutris
+  riven-games launch SOURCE ID          start a game through its launcher (turns game mode on if "auto" is on)
+  riven-games status [--json]           game mode, overlay, launchers, Proton, Vulkan, "ready to play" checks
+  riven-games gamemode on|off           RIVEN game mode: Feral GameMode held on + performance power profile
+  riven-games autogamemode on|off       turn game mode on by itself when a game starts from the Gaming Center
+  riven-games overlay on|off            MangoHud in every Vulkan game (from the next sign-in)
+  riven-games proton [--json]           installed Proton / compatibility tools
+  riven-games proton-ge [--version V]   download GE-Proton from GitHub, verify SHA-512, install for Steam
+  riven-games proton-default            Steam: run every Windows game with Proton (Steam must be closed)
+  riven-games get NAME                  Flathub app for this account: heroic | prism | retroarch | bottles
+  riven-games open NAME                 open a launcher: steam | lutris | heroic | prism | retroarch | bottles
+  riven-games install COMPONENT         (administrator) steam | nvidia32 | mesa32 | lutris | wine | wine-media | gamescope | corectrl | vkbasalt
+
+Nothing here phones home. Steam, Heroic and Lutris keep their own logins.
+"""
+import argparse, hashlib, json, os, re, shutil, signal, sqlite3, subprocess, sys, tarfile, tempfile, time, urllib.request
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME", "/root"))
+STATE = HOME / ".local/state/riven/gaming"
+ENGINE = str(Path(__file__).resolve())
+TOOLS_SKIP = re.compile(r"^(Proton|Steam Linux Runtime|Steamworks Common Redistributables|Steam Runtime|SteamVR)\b", re.I)
+MESA32 = ["libgl1-mesa-dri:i386", "libglx-mesa0:i386", "mesa-vulkan-drivers:i386", "libvulkan1:i386"]
+# NVIDIA's 32-bit GL/Vulkan libraries (Steam, 32-bit Proton/Wine games). From NVIDIA's own repository,
+# pinned to the same driver version as the 64-bit ones (/etc/apt/preferences.d/riven-nvidia).
+NVIDIA32 = ["nvidia-driver-libs:i386"]
+NVIDIA_SOURCES = Path("/etc/apt/sources.list.d/nvidia-driver.sources")
+
+COMPONENTS = {
+    "steam": ["steam-installer", "steam-devices", *MESA32],
+    "nvidia32": NVIDIA32,
+    "mesa32": MESA32,
+    "lutris": ["lutris"],
+    "wine": ["wine", "wine64", "wine32:i386", "fonts-wine", "fonts-liberation", "winetricks", "cabextract"],
+    "wine-media": [pkg + ":" + arch for arch in ("amd64", "i386") for pkg in (
+        "libpulse0", "libasound2-plugins", "gstreamer1.0-plugins-base",
+        "gstreamer1.0-plugins-good", "gstreamer1.0-libav",
+    )],
+    "gamescope": ["gamescope"],
+    "corectrl": ["corectrl"],
+    "vkbasalt": ["vkbasalt"],
+}
+NEEDS_I386 = {"steam", "nvidia32", "mesa32", "wine"}
+# Launchers from Flathub, installed for this account only (no password). Steam stays Debian's
+# steam-installer: it uses the system's own (NVIDIA) driver libraries directly.
+FLATHUB = {
+    "heroic": ("com.heroicgameslauncher.hgl", "Heroic"),
+    "prism": ("org.prismlauncher.PrismLauncher", "Prism Launcher"),
+    "retroarch": ("org.libretro.RetroArch", "RetroArch"),
+    "bottles": ("com.usebottles.bottles", "Bottles"),
+}
+FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+
+
+class GamesError(Exception):
+    pass
+
+
+# ----------------------------------------------------------------------------- VDF (Valve KeyValues)
+def parse_vdf(text):
+    tokens = re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)
+    pos = 0
+
+    def unq(s):
+        return s.replace('\\"', '"').replace("\\\\", "\\")
+
+    def block():
+        nonlocal pos
+        out = {}
+        while pos < len(tokens):
+            s, br = tokens[pos]
+            if br == "}":
+                pos += 1
+                return out
+            key = unq(s); pos += 1
+            if pos >= len(tokens):
+                break
+            s2, br2 = tokens[pos]
+            if br2 == "{":
+                pos += 1
+                out[key] = block()
+            else:
+                out[key] = unq(s2); pos += 1
+        return out
+    return block()
+
+
+VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])|(\S)')
+
+
+def vdf_block_start(text, path):
+    """Index just after the '{' that opens the block at `path` (keys compared case-insensitively), or None.
+    Raises GamesError on anything unexpected (comments, unquoted words), so nothing is ever guessed."""
+    want = [p.lower() for p in path]
+    stack, key, expect_key = [], None, True
+    for m in VDF_TOKEN.finditer(text):
+        s, br, bad = m.groups()
+        if bad is not None:
+            raise GamesError("Steam's settings file has an unusual format; nothing was changed.")
+        if br == "{":
+            if key is None:
+                raise GamesError("Steam's settings file has an unusual format; nothing was changed.")
+            stack.append(key.lower()); key, expect_key = None, True
+            if stack == want:
+                return m.end()
+        elif br == "}":
+            if not stack:
+                raise GamesError("Steam's settings file has an unusual format; nothing was changed.")
+            stack.pop(); key, expect_key = None, True
+        elif expect_key:
+            key, expect_key = s, False
+        else:
+            key, expect_key = None, True
+    return None
+
+
+# ----------------------------------------------------------------------------- libraries
+def steam_root(home=HOME):
+    for p in (home / ".local/share/Steam", home / ".steam/steam", home / ".var/app/com.valvesoftware.Steam/data/Steam"):
+        if (p / "steamapps").is_dir():
+            return p
+    return None
+
+
+def steam_library(home=HOME):
+    root = steam_root(home)
+    if not root:
+        return []
+    libs = [root]
+    lf = root / "steamapps/libraryfolders.vdf"
+    if lf.exists():
+        try:
+            for v in parse_vdf(lf.read_text(errors="replace")).get("libraryfolders", {}).values():
+                if isinstance(v, dict) and v.get("path"):
+                    libs.append(Path(v["path"]))
+        except Exception:
+            pass
+    seen, games = set(), []
+    for lib in dict.fromkeys(libs):
+        for m in sorted((lib / "steamapps").glob("appmanifest_*.acf")):
+            try:
+                st = parse_vdf(m.read_text(errors="replace")).get("AppState", {})
+            except Exception:
+                continue
+            appid, name = st.get("appid"), st.get("name", "")
+            if not appid or appid in seen or TOOLS_SKIP.match(name):
+                continue
+            seen.add(appid)
+            art = None
+            for cand in (root / f"appcache/librarycache/{appid}/library_600x900.jpg", root / f"appcache/librarycache/{appid}_library_600x900.jpg",
+                         root / f"appcache/librarycache/{appid}/header.jpg", root / f"appcache/librarycache/{appid}_header.jpg"):
+                if cand.exists():
+                    art = str(cand); break
+            games.append(dict(source="steam", id=str(appid), name=name, size=int(st.get("SizeOnDisk") or 0),
+                              lastPlayed=int(st.get("LastPlayed") or 0), art=art, library=str(lib),
+                              launch=["steam", f"steam://rungameid/{appid}"]))
+    return games
+
+
+def heroic_library(home=HOME):
+    base = home / ".config/heroic"
+    if not base.exists():
+        base = home / ".var/app/com.heroicgameslauncher.hgl/config/heroic"
+    games = []
+    leg = base / "legendaryConfig/legendary/installed.json"
+    if leg.exists():
+        try:
+            for app, d in json.loads(leg.read_text()).items():
+                games.append(dict(source="heroic", id=app, name=d.get("title", app), size=int(d.get("install_size") or 0),
+                                  lastPlayed=0, art=None, launch=["xdg-open", f"heroic://launch/legendary/{app}"]))
+        except (ValueError, OSError):
+            pass
+    gog = base / "gog_store/installed.json"
+    if gog.exists():
+        try:
+            titles = {}
+            lib = base / "gog_store/library.json"
+            if lib.exists():
+                titles = {g.get("app_name"): g.get("title") for g in json.loads(lib.read_text()).get("games", [])}
+            for d in json.loads(gog.read_text()).get("installed", []):
+                app = d.get("appName")
+                games.append(dict(source="heroic", id=app, name=titles.get(app) or app, size=0, lastPlayed=0, art=None,
+                                  launch=["xdg-open", f"heroic://launch/gog/{app}"]))
+        except (ValueError, OSError):
+            pass
+    return games
+
+
+def lutris_library(home=HOME):
+    db = home / ".local/share/lutris/pga.db"
+    if not db.exists():
+        return []
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        rows = con.execute("select id, name, runner, coalesce(lastplayed, 0) from games where installed = 1 order by name").fetchall()
+        con.close()
+    except sqlite3.Error:
+        return []
+    return [dict(source="lutris", id=str(i), name=n, runner=r, size=0, lastPlayed=int(lp or 0), art=None,
+                 launch=["lutris", f"lutris:rungameid/{i}"]) for i, n, r, lp in rows]
+
+
+def library(home=HOME):
+    games = steam_library(home) + heroic_library(home) + lutris_library(home)
+    return sorted(games, key=lambda g: (-g["lastPlayed"], g["name"].lower()))
+
+
+# ----------------------------------------------------------------------------- Proton
+def compat_tools(home=HOME):
+    root = steam_root(home) or home / ".local/share/Steam"
+    out = []
+    for d in sorted((root / "compatibilitytools.d").glob("*")) if (root / "compatibilitytools.d").is_dir() else []:
+        if (d / "compatibilitytool.vdf").exists():
+            out.append(dict(name=d.name, source="custom", path=str(d)))
+    for d in sorted((root / "steamapps/common").glob("Proton*")) if (root / "steamapps/common").is_dir() else []:
+        if (d / "proton").exists():
+            out.append(dict(name=d.name, source="valve", path=str(d)))
+    return out
+
+
+def verify_sha512(path, sumtext):
+    want = sumtext.split()[0].lower() if sumtext.strip() else ""
+    h = hashlib.sha512()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return len(want) == 128 and h.hexdigest() == want
+
+
+def safe_extract(tar_path, dest):
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    root = dest.resolve()
+    with tarfile.open(tar_path) as t:
+        members = t.getmembers()
+        for m in members:
+            target = (dest / m.name).resolve()
+            if target != root and root not in target.parents:
+                raise GamesError(f"unsafe path in archive: {m.name}")
+            if m.issym() or m.islnk():
+                link = (target.parent / m.linkname).resolve()
+                if root not in link.parents and link != root:
+                    raise GamesError(f"unsafe link in archive: {m.name}")
+        t.extractall(dest, members=members)
+
+
+def install_ge(version=None, home=HOME, progress=print):
+    api = "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/" + (f"tags/{version}" if version else "latest")
+    req = urllib.request.Request(api, headers={"User-Agent": "riven-games", "Accept": "application/vnd.github+json"})
+    rel = json.load(urllib.request.urlopen(req, timeout=30))
+    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+    tar = next((n for n in assets if n.endswith(".tar.gz")), None)
+    sumname = next((n for n in assets if n.endswith(".sha512sum")), None)
+    if not tar or not sumname:
+        raise GamesError("release has no tarball or checksum")
+    dest = (steam_root(home) or home / ".local/share/Steam") / "compatibilitytools.d"
+    if (dest / tar[:-7]).exists():
+        progress(json.dumps(dict(type="done", message=f"{tar[:-7]} is already installed")))
+        return tar[:-7]
+    with tempfile.TemporaryDirectory() as td:
+        tp = Path(td) / tar
+        sums = urllib.request.urlopen(urllib.request.Request(assets[sumname], headers={"User-Agent": "riven-games"}), timeout=30).read().decode()
+        with urllib.request.urlopen(urllib.request.Request(assets[tar], headers={"User-Agent": "riven-games"}), timeout=60) as r, open(tp, "wb") as f:
+            total, done = int(r.headers.get("Content-Length") or 0), 0
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                f.write(b); done += len(b)
+                if total:
+                    progress(json.dumps(dict(type="progress", done=done, total=total)))
+        if not verify_sha512(tp, sums):
+            raise GamesError("checksum mismatch: download discarded")
+        safe_extract(tp, dest)
+    progress(json.dumps(dict(type="done", message=f"Installed {tar[:-7]}. Pick it in a game's Steam properties → Compatibility.")))
+    return tar[:-7]
+
+
+# Steam's "Steam Play for all other titles" = CompatToolMapping entry "0" in config/config.vdf.
+COMPAT_PATH = ("InstallConfigStore", "Software", "Valve", "Steam")
+PROTON_DEFAULT_TOOL = "proton_experimental"
+
+
+def _steam_config(home=HOME):
+    root = steam_root(home)
+    return root / "config/config.vdf" if root else None
+
+
+def proton_default_state(home=HOME):
+    """'on', 'off', or 'unknown' (Steam not started yet, or the file could not be read)."""
+    cfg = _steam_config(home)
+    if not cfg or not cfg.exists():
+        return "unknown"
+    try:
+        return proton_default_state_text(cfg.read_text(errors="replace"))
+    except Exception:
+        return "unknown"
+
+
+def _vdf_get(d, path):
+    for key in path:
+        if not isinstance(d, dict):
+            return None
+        d = next((v for k, v in d.items() if k.lower() == key.lower()), None)
+    return d
+
+
+def proton_default_state_text(text):
+    d = _vdf_get(parse_vdf(text), (*COMPAT_PATH, "CompatToolMapping", "0"))
+    return "on" if isinstance(d, dict) and d.get("name") else "off"
+
+
+def set_proton_default(home=HOME, proc="/proc", tool=PROTON_DEFAULT_TOOL):
+    """Adds the entry by inserting text only (Steam's own formatting is left alone); keeps a backup."""
+    cfg = _steam_config(home)
+    if not cfg or not cfg.exists():
+        raise GamesError("Open Steam once and sign in. Then close Steam and try again.")
+    if steam_running(proc):
+        raise GamesError("Close Steam first (Steam menu → Exit), then try again.")
+    if proton_default_state(home) == "on":
+        return False
+    text = cfg.read_text(errors="strict")
+    mapping = _vdf_get(parse_vdf(text), (*COMPAT_PATH, "CompatToolMapping"))
+    if isinstance(mapping, dict) and "0" in mapping:
+        raise GamesError("Steam already has its own setting for this: Steam → Settings → Compatibility.")
+    entry = f'\t"0"\n\t{{\n\t\t"name"\t\t"{tool}"\n\t\t"config"\t\t""\n\t\t"priority"\t\t"75"\n\t}}\n'
+    at = vdf_block_start(text, (*COMPAT_PATH, "CompatToolMapping"))
+    if at is None:
+        at = vdf_block_start(text, COMPAT_PATH)
+        if at is None:
+            raise GamesError("Steam hasn't finished its first start yet. Open it, sign in, close it, then try again.")
+        entry = '\n"CompatToolMapping"\n{\n' + entry + "}\n"
+    new = text[:at] + "\n" + entry + text[at:]
+    if proton_default_state_text(new) != "on":
+        raise GamesError("Steam's settings file has an unusual format; nothing was changed.")
+    backup = cfg.with_name("config.vdf.riven-backup")
+    if not backup.exists():
+        shutil.copy2(cfg, backup)
+    tmp = cfg.with_name("config.vdf.riven-tmp")
+    tmp.write_text(new)
+    os.replace(tmp, cfg)
+    return True
+
+
+# ----------------------------------------------------------------------------- processes
+def _procs(proc="/proc"):
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return
+    for pid in names:
+        if not pid.isdigit():
+            continue
+        try:
+            comm = Path(proc, pid, "comm").read_text(errors="replace").strip()
+            cmd = Path(proc, pid, "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            continue
+        yield comm, cmd
+
+
+def steam_running(proc="/proc"):
+    return any(comm in ("steam", "steamwebhelper") for comm, _ in _procs(proc))
+
+
+GAME_PATTERNS = (re.compile(r"\bSteamLaunch\b.*\bAppId=\d+"), re.compile(r"lutris-wrapper"),
+                 re.compile(r"\b(legendary|gogdl|nile)\b.*\blaunch\b"))
+
+
+def running_games(proc="/proc"):
+    return sorted({cmd for _, cmd in _procs(proc) if any(p.search(cmd) for p in GAME_PATTERNS)})
+
+
+# ----------------------------------------------------------------------------- hardware checks (cheap: files only)
+def gpu_info(root="/"):
+    r = Path(root)
+    nv_loaded = (r / "sys/module/nvidia").is_dir()
+    try:
+        nv_version = (r / "sys/module/nvidia/version").read_text().strip()
+    except OSError:
+        nv_version = ""
+    nv_card = False
+    for dev in (r / "sys/bus/pci/devices").glob("*") if (r / "sys/bus/pci/devices").is_dir() else []:
+        try:
+            if (dev / "vendor").read_text().strip() == "0x10de" and (dev / "class").read_text().strip().startswith("0x03"):
+                nv_card = True
+        except OSError:
+            pass
+    l32 = r / "usr/lib/i386-linux-gnu"
+    return dict(nvidiaLoaded=nv_loaded, nvidiaVersion=nv_version, nvidiaCard=nv_card,
+                nvidia32=(l32 / "libGLX_nvidia.so.0").exists(),
+                mesa32=(l32 / "libGLX_mesa.so.0").exists() and any((l32 / f).exists() for f in ("libvulkan_radeon.so", "libvulkan_intel.so")),
+                vulkan32=(l32 / "libvulkan.so.1").exists())
+
+
+def controllers(devices="/proc/bus/input/devices"):
+    try:
+        text = Path(devices).read_text(errors="replace")
+    except OSError:
+        return []
+    out = []
+    for block in text.split("\n\n"):
+        name = re.search(r'^N: Name="(.*)"$', block, re.M)
+        handlers = re.search(r"^H: Handlers=(.*)$", block, re.M)
+        if name and handlers and re.search(r"\bjs\d+\b", handlers.group(1)):
+            out.append(name.group(1))
+    return sorted(set(out))
+
+
+def flatpak_installed(app_id, home=HOME, exists=os.path.exists):
+    return exists(str(home / ".local/share/flatpak/app" / app_id)) or exists(f"/var/lib/flatpak/app/{app_id}")
+
+
+def readiness(gpu, gpus, pads, gamemode_ok, steam_ok, proton_all, ntsync_ok):
+    """The "Ready to play" list: state ok | warn | info; fix = component, 'page:<id>', 'proton-default' or ''."""
+    rows = []
+    def add(i, title, state, detail, fix="", fix_label=""):
+        rows.append(dict(id=i, title=title, state=state, detail=detail, fix=fix, fixLabel=fix_label))
+    if gpu["nvidiaLoaded"]:
+        v = gpu["nvidiaVersion"]
+        if gpu["nvidia32"]:
+            add("driver", "Graphics driver", "ok", f"NVIDIA {v} is running, with its 32-bit part for Steam.".replace("  ", " "))
+        else:
+            add("driver", "Graphics driver", "warn", f"NVIDIA {v} is running, but its 32-bit part is missing. Steam and older games need it.".replace("  ", " "),
+                "nvidia32", "Add it")
+    elif gpu["nvidiaCard"]:
+        add("driver", "Graphics driver", "warn", "An NVIDIA card is in this PC, but its driver isn't running. Games would be very slow.",
+            "page:drivers", "Driver Manager")
+    elif gpu["mesa32"]:
+        add("driver", "Graphics driver", "ok", "The built-in graphics driver is ready, with 32-bit support.")
+    else:
+        add("driver", "Graphics driver", "warn", "The 32-bit graphics part is missing. Steam and older games need it.", "mesa32", "Add it")
+    real = [g for g in gpus if "llvmpipe" not in g.lower()]
+    if real:
+        add("vulkan", "Vulkan", "ok", "Works on " + ", ".join(real) + ".")
+    elif gpus:
+        add("vulkan", "Vulkan", "warn", "Only the slow software version works. Games would run on the processor.", "page:drivers", "Driver Manager")
+    else:
+        add("vulkan", "Vulkan", "warn", "Not working. Most games need it.", "page:drivers", "Driver Manager")
+    if pads:
+        add("controller", "Controller", "ok", "Connected: " + ", ".join(pads) + ".")
+    else:
+        add("controller", "Controller", "info", "None connected. Plug it in by USB or pair it with Bluetooth. Xbox, PlayStation and Switch pads work.",
+            "page:bluetooth", "Bluetooth")
+    add("gamemode", "GameMode", "ok" if gamemode_ok else "warn", "Ready." if gamemode_ok else "Not installed.")
+    if steam_ok:
+        add("steam", "Steam", "ok", "Installed.")
+        if proton_all == "on":
+            add("proton", "Proton for all games", "ok", "Steam runs every Windows game with Proton.")
+        elif proton_all == "off":
+            add("proton", "Proton for all games", "warn", "Steam only runs the Windows games it has tested. Turn this on to try all of them.",
+                "proton-default", "Turn on")
+        else:
+            add("proton", "Proton for all games", "info", "Open Steam once and sign in. Then this can be turned on here.")
+    else:
+        add("steam", "Steam", "warn", "Not installed yet.", "steam", "Install")
+    add("ntsync", "Windows game speed-up", "ok" if ntsync_ok else "info",
+        "Ready (ntsync). Windows games wait less." if ntsync_ok else "Not available. Windows games still run, a little slower.")
+    return rows
+
+
+# ----------------------------------------------------------------------------- status + game mode
+def component_packages(name):
+    if name not in COMPONENTS:
+        raise GamesError(f"unknown component {name!r}")
+    return COMPONENTS[name]
+
+
+def gamemode_active():
+    try:
+        out = subprocess.run(["systemctl", "--user", "is-active", "riven-gamemode.service"], capture_output=True, text=True, timeout=5).stdout
+        return out.strip() == "active"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def overlay_file(home=HOME):
+    return home / ".config/environment.d/60-riven-mangohud.conf"
+
+
+def auto_gamemode(home=HOME):
+    return not (home / ".local/state/riven/gaming/auto-gamemode-off").exists()
+
+
+def find_program(name, which=shutil.which, exists=os.path.exists):
+    """Debian puts Steam and Lutris in /usr/games, which pkexec's and some apps' PATH leave out."""
+    p = which(name)
+    if p:
+        return p
+    return f"/usr/games/{name}" if exists(f"/usr/games/{name}") else None
+
+
+def status(which=shutil.which, exists=os.path.exists, home=HOME, root="/", vulkan=True, active=None):
+    which = (lambda n, _w=which: find_program(n, _w, exists))
+    comps = {
+        "gamemode": dict(name="GameMode", installed=bool(which("gamemoded"))),
+        "mangohud": dict(name="MangoHud overlay", installed=bool(which("mangohud"))),
+        "steam": dict(name="Steam", installed=bool(which("steam"))),
+        "lutris": dict(name="Lutris", installed=bool(which("lutris"))),
+        "wine": dict(name="Wine", installed=bool(which("wine"))),
+        "wine-media": dict(name="Windows audio and video", installed=all(
+            exists(f"/usr/lib/{arch}-linux-gnu/{lib}") for arch in ("x86_64", "i386") for lib in (
+                "libpulse.so.0", "alsa-lib/libasound_module_pcm_pulse.so",
+                "gstreamer-1.0/libgstplayback.so", "gstreamer-1.0/libgstisomp4.so",
+                "gstreamer-1.0/libgstlibav.so"))),
+        "gamescope": dict(name="Gamescope", installed=bool(which("gamescope"))),
+        "corectrl": dict(name="CoreCtrl (AMD GPU tuning)", installed=bool(which("corectrl"))),
+        "vkbasalt": dict(name="vkBasalt (post-processing)", installed=exists("/usr/lib/x86_64-linux-gnu/libvkbasalt.so") or exists("/usr/share/vulkan/implicit_layer.d/vkBasalt.json")),
+    }
+    for key, (app, label) in FLATHUB.items():
+        comps[key] = dict(name=label, installed=flatpak_installed(app, home, exists), flathub=True, app=app)
+    gpus = []
+    if vulkan and which("vulkaninfo"):
+        try:
+            out = subprocess.run(["vulkaninfo", "--summary"], capture_output=True, text=True, timeout=15).stdout
+            gpus = sorted(set(m.strip() for m in re.findall(r"deviceName\s*=\s*(.+)", out)))
+        except (OSError, subprocess.SubprocessError):
+            pass
+    gpu = gpu_info(root)
+    pads = controllers(str(Path(root) / "proc/bus/input/devices"))
+    proton_all = proton_default_state(home)
+    ntsync_ok = os.access(str(Path(root) / "dev/ntsync"), os.R_OK | os.W_OK)
+    if active is None:
+        active = gamemode_active() if which("systemctl") else False
+    return dict(components=comps, gameMode=active, gpus=gpus, gpu=gpu, controllers=pads,
+                vulkan32=gpu["vulkan32"], powerProfile=_power_profile(),
+                overlay=overlay_file(home).exists(), autoGameMode=auto_gamemode(home), protonAll=proton_all,
+                checks=readiness(gpu, gpus, pads, comps["gamemode"]["installed"], comps["steam"]["installed"], proton_all, ntsync_ok))
+
+
+def _power_profile():
+    try:
+        return subprocess.run(["powerprofilesctl", "get"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def restore_power():
+    prev = STATE / "previous-power-profile"
+    if prev.exists():
+        target = prev.read_text().strip() or "balanced"
+        subprocess.run(["powerprofilesctl", "set", target], capture_output=True)
+        prev.unlink(missing_ok=True)
+
+
+def gamemode(on, auto=False):
+    """On: a user unit holds GameMode and the performance profile. With auto, the unit ends by itself
+    once no game has run for a while (riven-games _hold --auto). Stopping the unit restores the profile."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["systemctl", "--user", "stop", "riven-gamemode.service"], capture_output=True)
+    if on:
+        cur = _power_profile()
+        if cur:
+            (STATE / "previous-power-profile").write_text(cur)
+        subprocess.run(["systemd-run", "--user", "--unit=riven-gamemode", "--collect", "--description=RIVEN game mode",
+                        ENGINE, "_hold", *(["--auto"] if auto else [])], check=True, capture_output=True)
+        subprocess.run(["powerprofilesctl", "set", "performance"], capture_output=True)
+    else:
+        restore_power()
+
+
+def hold(auto, proc="/proc", tick=15, grace=300, idle_limit=90):
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    child = subprocess.Popen(["gamemoded", "-r"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    seen, idle = False, 0
+    try:
+        while child.poll() is None:
+            time.sleep(tick)
+            if not auto:
+                continue
+            if running_games(proc):
+                seen, idle = True, 0
+            else:
+                idle += tick
+            if idle >= (idle_limit if seen else grace):
+                break
+    finally:
+        if child.poll() is None:
+            child.terminate()
+        restore_power()
+
+
+def set_overlay(on, home=HOME, session=True):
+    f = overlay_file(home)
+    if on:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("# RIVEN Gaming Center: MangoHud (FPS, CPU/GPU load) in Vulkan games. Right Shift + F12 hides it.\nMANGOHUD=1\n")
+    else:
+        f.unlink(missing_ok=True)
+    if not session:
+        return
+    try:
+        subprocess.run(["systemctl", "--user", "set-environment" if on else "unset-environment", "MANGOHUD=1" if on else "MANGOHUD"],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def set_auto_gamemode(on, home=HOME):
+    f = home / ".local/state/riven/gaming/auto-gamemode-off"
+    if on:
+        f.unlink(missing_ok=True)
+    else:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("off\n")
+
+
+# ----------------------------------------------------------------------------- installs
+def nvidia_sources_with_i386(text):
+    """NVIDIA's apt source with i386 added to its Architectures line (its index carries i386 packages)."""
+    def fix(m):
+        archs = m.group(2).split()
+        return m.group(1) + " ".join(archs + ([] if "i386" in archs else ["i386"]))
+    return re.sub(r"(?m)^(Architectures:[ \t]*)(.*)$", fix, text)
+
+
+def emit(o):
+    print(json.dumps(o), flush=True)
+
+
+def apt_install(pkgs, env, target=None):
+    """apt-get install with live progress (APT::Status-Fd). Returns (exit code, last apt error line)."""
+    r, w = os.pipe()
+    cmd = ["apt-get", "-o", f"APT::Status-Fd={w}", "install", "-y", "-q", *(["-t", target] if target else []), *pkgs]
+    with tempfile.TemporaryFile() as errf:
+        p = subprocess.Popen(cmd, env=env, pass_fds=(w,), stdout=subprocess.DEVNULL, stderr=errf)
+        os.close(w)
+        last = -1
+        with os.fdopen(r, errors="replace") as f:
+            for line in f:
+                parts = line.rstrip("\n").split(":", 3)
+                if len(parts) < 4 or parts[0] not in ("dlstatus", "pmstatus"):
+                    continue
+                try:
+                    pct = float(parts[2])
+                except ValueError:
+                    continue
+                total = int(pct / 2) if parts[0] == "dlstatus" else 50 + int(pct / 2)
+                if total != last:
+                    last = total
+                    emit(dict(type="progress", done=total, total=100))
+        rc = p.wait()
+        errf.seek(0)
+        err = errf.read().decode(errors="replace")
+    errs = [l[2:].strip() for l in err.splitlines() if l.startswith("E:")]
+    return rc, (errs[-1] if errs else "")
+
+
+def explain_apt_error(err):
+    if "Could not get lock" in err or "is held by process" in err:
+        return "Another install or update is running. Try again in a few minutes."
+    if "Unable to locate package" in err or "has no installation candidate" in err:
+        return "A package wasn't found. Check the internet connection and try again."
+    if "Failed to fetch" in err or "Temporary failure resolving" in err:
+        return "Couldn't download. Check the internet connection and try again."
+    return err
+
+
+def install_component(name, accept_steam_license=False):
+    pkgs = list(component_packages(name))
+    if os.geteuid() != 0:
+        raise GamesError("installing needs administrator rights (pkexec riven-games install ...)")
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C.UTF-8")
+    if name == "steam":
+        if not accept_steam_license:
+            raise GamesError("Steam is proprietary: the user must accept the Steam Subscriber Agreement first")
+        sel = "steam steam/question select I AGREE\nsteam steam/license note \nsteam-installer steam/question select I AGREE\n"
+        subprocess.run(["debconf-set-selections"], input=sel, text=True, env=env)
+    gpu = gpu_info()
+    if name in ("steam", "wine") and gpu["nvidiaLoaded"] and not gpu["nvidia32"]:
+        pkgs += NVIDIA32
+    if any(p.endswith(":i386") for p in pkgs) or name in NEEDS_I386:
+        foreign = subprocess.run(["dpkg", "--print-foreign-architectures"], capture_output=True, text=True).stdout.split()
+        if "i386" not in foreign:
+            subprocess.run(["dpkg", "--add-architecture", "i386"], check=True)
+    if any(p in NVIDIA32 for p in pkgs) and NVIDIA_SOURCES.exists():
+        old = NVIDIA_SOURCES.read_text()
+        new = nvidia_sources_with_i386(old)
+        if new != old:
+            NVIDIA_SOURCES.write_text(new)
+    emit(dict(type="stage", message="Checking for the newest versions…"))
+    subprocess.run(["apt-get", "update", "-q"], env=env, capture_output=True)
+    emit(dict(type="stage", message="Downloading and installing…"))
+    rc, err = apt_install(pkgs, env, "trixie-backports" if name == "gamescope" else None)
+    if rc != 0:
+        raise GamesError(f"Could not install {name}. " + explain_apt_error(err))
+    done = {
+        "steam": "Steam is installed. Open it: the first start downloads the rest of Steam (about 300 MB) and asks you to sign in.",
+        "nvidia32": "Added NVIDIA's 32-bit part. Restart Steam if it is open.",
+        "mesa32": "Added the 32-bit graphics part.",
+        "wine-media": "Audio and video support installed. Reopen the Windows app to use it.",
+    }
+    return done.get(name, f"Installed {name}.")
+
+
+def flathub_install(name, home=HOME):
+    if name not in FLATHUB:
+        raise GamesError(f"unknown app {name!r}")
+    app, label = FLATHUB[name]
+    if not shutil.which("flatpak"):
+        raise GamesError("Flatpak is missing, so apps from Flathub can't be installed.")
+    subprocess.run(["flatpak", "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_REPO], capture_output=True)
+    emit(dict(type="stage", message=f"Downloading {label} from Flathub… this can take a few minutes."))
+    r = subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", app], capture_output=True, text=True)
+    if r.returncode != 0:
+        lines = [l for l in (r.stderr or r.stdout).splitlines() if l.strip()]
+        raise GamesError(f"Could not install {label}. " + (lines[-1] if lines else "Check the internet connection."))
+    return f"{label} is installed. It's in your apps."
+
+
+def open_launcher(name):
+    cmds = {k: [find_program(k) or k] for k in ("steam", "lutris")}
+    cmds.update({k: ["flatpak", "run", app] for k, (app, _) in FLATHUB.items()})
+    if name not in cmds:
+        raise GamesError(f"unknown launcher {name!r}")
+    subprocess.Popen(cmds[name], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ----------------------------------------------------------------------------- main
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="riven-games")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("library"); sub.add_parser("status"); sub.add_parser("proton"); sub.add_parser("proton-default")
+    l = sub.add_parser("launch"); l.add_argument("source"); l.add_argument("id")
+    g = sub.add_parser("gamemode"); g.add_argument("state", choices=["on", "off"])
+    ag = sub.add_parser("autogamemode"); ag.add_argument("state", choices=["on", "off"])
+    ov = sub.add_parser("overlay"); ov.add_argument("state", choices=["on", "off"])
+    h = sub.add_parser("_hold"); h.add_argument("--auto", action="store_true")
+    p = sub.add_parser("proton-ge"); p.add_argument("--version")
+    ge = sub.add_parser("get"); ge.add_argument("name")
+    op = sub.add_parser("open"); op.add_argument("name")
+    i = sub.add_parser("install"); i.add_argument("component"); i.add_argument("--accept-steam-license", action="store_true")
+    for sp in sub.choices.values():
+        sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    out = lambda o: print(json.dumps(o) if a.json else o, flush=True)
+    try:
+        if a.cmd == "library":
+            out(dict(type="library", games=library()))
+        elif a.cmd == "status":
+            out(dict(type="status", **status()))
+        elif a.cmd == "proton":
+            out(dict(type="proton", tools=compat_tools()))
+        elif a.cmd == "launch":
+            g = next((x for x in library() if x["source"] == a.source and x["id"] == a.id), None)
+            if not g:
+                raise GamesError("game not found")
+            started_gm = False
+            if auto_gamemode() and shutil.which("gamemoded") and not gamemode_active():
+                try:
+                    gamemode(True, auto=True); started_gm = True
+                except (OSError, subprocess.CalledProcessError):
+                    pass
+            cmd = [find_program(g["launch"][0]) or g["launch"][0], *g["launch"][1:]]
+            subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            out(dict(type="done", gameMode=started_gm,
+                     message=f"Starting {g['name']}" + (" with game mode on. It turns off by itself after you stop playing." if started_gm else "")))
+        elif a.cmd == "gamemode":
+            gamemode(a.state == "on")
+            out(dict(type="done", gameMode=a.state == "on", message="Game mode " + a.state))
+        elif a.cmd == "autogamemode":
+            set_auto_gamemode(a.state == "on")
+            out(dict(type="done", message="Game mode turns on by itself when you start a game here." if a.state == "on"
+                     else "Game mode stays off until you turn it on."))
+        elif a.cmd == "overlay":
+            set_overlay(a.state == "on")
+            out(dict(type="done", message="The overlay shows in games you start after your next sign-in. Right Shift + F12 hides it."
+                     if a.state == "on" else "The overlay is off from your next sign-in."))
+        elif a.cmd == "_hold":
+            hold(a.auto)
+        elif a.cmd == "proton-ge":
+            install_ge(a.version, progress=lambda s: print(s, flush=True))
+        elif a.cmd == "proton-default":
+            changed = set_proton_default()
+            out(dict(type="done", message="Done. Steam now runs every Windows game with Proton." if changed
+                     else "Proton was already on for all games."))
+        elif a.cmd == "get":
+            out(dict(type="done", message=flathub_install(a.name)))
+        elif a.cmd == "open":
+            open_launcher(a.name)
+            out(dict(type="done", message="Opening…"))
+        elif a.cmd == "install":
+            out(dict(type="done", ok=True, message=install_component(a.component, a.accept_steam_license)))
+    except (GamesError, OSError, ValueError, subprocess.CalledProcessError) as e:
+        out(dict(type="error", message=str(e)))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

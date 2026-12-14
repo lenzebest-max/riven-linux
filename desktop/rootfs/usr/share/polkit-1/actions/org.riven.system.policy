@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>RIVEN Linux</vendor>
+  <action id="org.riven.system">
+    <description>Install updates, apps and drivers</description>
+    <message>Installing updates, apps or drivers changes the whole computer. Your password is needed.</message>
+    <icon_name>riven</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/riven/riven-system</annotate>
+  </action>
+</policyconfig>

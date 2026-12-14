@@ -1,0 +1,10 @@
+[Unit]
+Description=RIVEN Security: crypto-miner check every 2 minutes
+
+[Timer]
+OnStartupSec=90s
+OnUnitActiveSec=2min
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target

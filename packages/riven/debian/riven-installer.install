@@ -1,0 +1,5 @@
+etc/calamares
+usr/share/calamares/branding/riven
+usr/share/calamares/lang
+usr/bin/riven-install
+usr/share/applications/org.riven.installer.desktop

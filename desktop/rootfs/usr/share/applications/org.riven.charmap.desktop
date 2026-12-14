@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kcharselect presented as "Character Map" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Character Map
+GenericName=Characters
+Comment=Find and copy special characters
+Icon=riven-charmap
+Exec=kcharselect
+TryExec=kcharselect
+Terminal=false
+Categories=Qt;KDE;Utility;
+Keywords=character;characters;symbol;unicode;special characters;kcharselect;
+StartupNotify=true
+StartupWMClass=org.kde.kcharselect
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kcharselect

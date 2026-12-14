@@ -1,0 +1,162 @@
+#!/bin/sh
+# RIVEN installer launcher (live session). The live user has passwordless sudo;
+# the installer runs as root on the user's Wayland display. -E keeps
+# WAYLAND_DISPLAY and XDG_RUNTIME_DIR so it can reach the compositor.
+#
+# Keyboard page: Calamares sets the chosen layout through systemd-localed, which the
+# session's KWin does not follow. While the installer is open, this script (as the live
+# user) copies each change into the session's kxkbrc and tells KWin, so the letters typed
+# on the next pages (the password) come out as on the chosen keyboard (D-036).
+follow_keyboard() {
+  last=$(localectl status 2>/dev/null | sed -n 's/^ *X11 \(Layout\|Variant\): //p' | tr '\n' '|')
+  while [ -d "/proc/$1" ]; do        # (kill -0 cannot see sudo: it runs as root)
+    sleep 1
+    st=$(localectl status 2>/dev/null) || continue
+    layout=$(printf '%s\n' "$st" | sed -n 's/^ *X11 Layout: //p')
+    variant=$(printf '%s\n' "$st" | sed -n 's/^ *X11 Variant: //p')
+    now=$(printf '%s\n' "$st" | sed -n 's/^ *X11 \(Layout\|Variant\): //p' | tr '\n' '|')
+    [ -n "$layout" ] && [ "$now" != "$last" ] || continue
+    model=$(printf '%s\n' "$st" | sed -n 's/^ *X11 Model: //p')
+    kwriteconfig6 --file kxkbrc --group Layout --key Use true
+    kwriteconfig6 --file kxkbrc --group Layout --key LayoutList "$layout"
+    kwriteconfig6 --file kxkbrc --group Layout --key VariantList "$variant"
+    [ -n "$model" ] && kwriteconfig6 --file kxkbrc --group Layout --key Model "$model"
+    busctl --user emit /Layouts org.kde.keyboard reloadConfig 2>/dev/null \
+      || dbus-send --session --type=signal /Layouts org.kde.keyboard.reloadConfig 2>/dev/null
+    last=$now
+  done
+}
+
+# RIVEN's Disk Management (KDE Partition Manager), opened from the root part below as the live user
+# with the session's display and bus (sudo -E kept them). It asks for permission through polkit itself.
+open_disks() {
+  u=${SUDO_USER:-riven}
+  [ "$u" = root ] && u=riven
+  rt=${XDG_RUNTIME_DIR:-/run/user/$(id -u "$u")}
+  runuser -u "$u" -- env XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" \
+    DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$rt/bus}" HOME="$(getent passwd "$u" | cut -d: -f6)" \
+    QT_QPA_PLATFORM=wayland setsid partitionmanager >/dev/null 2>&1 &
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+  pgrep -x calamares >/dev/null 2>&1 && exit 0     # already open (it opens by itself in the live session)
+  sudo -E /usr/bin/riven-install "$@" &
+  installer=$!
+  command -v localectl >/dev/null 2>&1 && command -v kwriteconfig6 >/dev/null 2>&1 && follow_keyboard "$installer" &
+  wait "$installer"
+  rc=$?
+  # Live USB: keep the installer's log and a report on the stick, so a failed install can be looked at later.
+  grep -qw 'boot=live' /proc/cmdline 2>/dev/null && riven-save-report --quiet --tag installer
+  exit $rc
+fi
+export QT_QPA_PLATFORM=wayland
+
+# Windows "Fast Startup" (on by default) leaves the Windows drive half-asleep after Shut down. Then no
+# installer may shrink it to make room, and installing next to Windows fails at the end. Ask before starting.
+hib=""
+for d in $(lsblk -rpno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); do
+  ntfs-3g.probe --readwrite "$d" >/dev/null 2>&1
+  case $? in 14|15) hib=1 ;; esac
+done
+if [ -n "$hib" ] && command -v kdialog >/dev/null 2>&1; then
+  kdialog --title "Install RIVEN" --warningcontinuecancel \
+"Windows is not fully shut down, because Windows Fast Startup is on.
+Then RIVEN can't make room next to Windows.
+
+To fix it, in Windows:
+1. Open Start, type  power  and open \"Choose what the power buttons do\".
+2. Click \"Change settings that are currently unavailable\".
+3. Untick \"Turn on fast startup\" and click Save.
+4. Shut down, then start RIVEN from the USB stick again.
+
+\"Use the whole disk\" still works, but it erases Windows." \
+    --continue-label "Continue anyway" --cancel-label "Close" || exit 0
+fi
+
+# Room next to Windows. "Next to Windows" (Calamares' alongside) keeps the Windows part at least 10 % bigger
+# than the space its files use and needs 27 GiB for RIVEN. On a nearly full Windows drive Calamares still
+# draws a split that cannot work (and its slider stutters), and the install fails at "resize partition"
+# (owner's PC, 2026-12-08: 1.80 TB used of 2 TB). Check first; if there is no room, say how to make some.
+# Free space that already exists (made in Windows' Disk Management) works with "Replace one part of the disk".
+G=1000000000
+need=$((27 * 1073741824))
+good=$((40 * G))           # below this RIVEN works, but big Windows folders must not be copied (D-039)
+small_note="RIVEN works best with 40 GB or more. With less, don't copy big Windows folders into RIVEN:
+in RIVEN Move, choose Link for them (they stay on Windows and open from RIVEN)."
+fits=""; win=""; winfree=0; winneed=0; winroom=0
+if [ -z "$hib" ]; then
+  for d in $(lsblk -rpno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); do
+    size=$(blockdev --getsize64 "$d" 2>/dev/null) || continue
+    [ "$size" -ge $((40 * G)) ] || continue                      # recovery partitions
+    used=$(ntfsresize --info --force --no-progress-bar "$d" 2>/dev/null | sed -n 's/^Space in use *: *\([0-9][0-9]*\) MB.*/\1/p')
+    [ -n "$used" ] || continue
+    used=$((used * 1000000))                                     # ntfsresize's MB are 10^6 bytes
+    win=1
+    if [ $((used + used / 10 + need)) -le "$size" ]; then fits=1; fi
+    room=$((size - used - used / 10))                            # the most "Next to Windows" can give RIVEN
+    [ "$room" -gt "$winroom" ] && winroom=$room
+    if [ $((size - used)) -gt "$winfree" ]; then winfree=$((size - used)); winneed=$((used / 10 + need)); fi
+  done
+fi
+free=0
+for disk in $(lsblk -dpno NAME,TYPE 2>/dev/null | awk '$2=="disk"{print $1}'); do
+  case $disk in /dev/zram*|/dev/loop*) continue ;; esac
+  ss=$(blockdev --getss "$disk" 2>/dev/null) || continue
+  big=$(sfdisk --list-free "$disk" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {if ($3 > m) m = $3} END {print m + 0}')
+  [ $((big * ss)) -gt "$free" ] && free=$((big * ss))
+done
+# Room for RIVEN under 40 GB (owner's PC, 2026-12-09: 29.5 GB, then copying Windows folders filled it): say so
+# once, without blocking. The "too full" dialogs below carry the same sentence.
+if [ -n "$win" ] && [ -n "$fits" ] && [ "$winroom" -lt "$good" ] && [ "$free" -lt "$good" ] && command -v kdialog >/dev/null 2>&1; then
+  kdialog --title "Install RIVEN" --msgbox \
+"Next to Windows, RIVEN can get at most $((winroom / G)) GB.
+
+$small_note
+
+You can go on. To give RIVEN more room, free up space in Windows first."
+fi
+if [ -n "$win" ] && [ -z "$fits" ] && command -v kdialog >/dev/null 2>&1; then
+  if [ "$free" -ge $((30 * 1073741824)) ]; then
+    note=""
+    [ "$free" -lt "$good" ] && note="
+
+$small_note"
+    kdialog --title "Install RIVEN" --msgbox \
+"There are $((free / G)) GB of free space on the disk for RIVEN.
+
+On the Disk page, choose \"Replace one part of the disk\" and click the part named \"Free space\".
+Windows and its files stay as they are.
+
+(Don't use \"Next to Windows\": the Windows drive is too full to share.)$note"
+  else
+    # Windows' own "Shrink Volume" often stops after a few GB: unmovable system files sit at the end of C:
+    # (owner's PC: 4 GB of 183 GB free). RIVEN's Disk Management (KDE Partition Manager, ntfsresize) moves
+    # the data, so it comes first. The installer closes: it reads the disk layout only when it starts.
+    kdialog --title "Install RIVEN" --warningyesnocancel \
+"The Windows drive is too full to share with RIVEN.
+It has $((winfree / G)) GB free, but needs about $((winneed / G)) GB free to make room next to Windows.
+
+First: back up your important files (to a USB drive or the cloud).
+
+Make room with RIVEN (best):
+1. Click \"Open Disk Management\". This installer closes.
+2. Right-click the Windows part (the biggest one, NTFS) and choose Resize/Move.
+3. Make it about 80 GB smaller: set \"Free space after\" to 80000 MiB. Click OK.
+4. Click Apply. Wait until it is done. This can take a long time.
+   Don't turn the PC off while it works.
+5. Open Install RIVEN again. On the Disk page choose \"Replace one part of the disk\",
+   then click the part named \"Free space\".
+
+Or make room in Windows: right-click Start, open Disk Management, right-click C:,
+choose Shrink Volume and enter 80000. Windows often allows only a few GB.
+
+\"Use the whole disk\" also works, but it erases Windows." \
+      --yes-label "Open Disk Management" --no-label "Continue anyway" --cancel-label "Close"
+    case $? in
+      0) open_disks; exit 0 ;;
+      1) ;;
+      *) exit 0 ;;
+    esac
+  fi
+fi
+exec calamares "$@"

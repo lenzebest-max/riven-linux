@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Id": "org.riven.desktop",
+        "Name": "RIVEN",
+        "Description": "RIVEN desktop look and feel (lock screen)",
+        "Version": "0.3",
+        "License": "undecided",
+        "Authors": [ { "Name": "RIVEN Linux" } ],
+        "Website": "https://example.invalid/riven"
+    },
+    "X-Plasma-APIVersion": "2"
+}

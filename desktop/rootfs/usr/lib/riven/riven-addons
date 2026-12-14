@@ -1,0 +1,274 @@
+#!/usr/bin/python3
+"""riven-addons: the RIVEN Add-on Center back end (runs as you, no administrator).
+
+  riven-addons list                  catalog with the current state of every add-on
+  riven-addons set ID on|off         switch one add-on (exclusive groups switch the others off)
+  riven-addons sync                  at login: write the browser and terminal parts again
+  riven-addons reset                 every add-on back to its default
+
+Catalog: /usr/share/riven/addons/catalog.json (desktop/addons/build-catalog.mjs). State:
+~/.config/riven/addons.json. Apply types: kwinEffect, kconfig, kconfigMulti, xkbOption, shell, shellList,
+shellListOff, konsoleScheme, konsoleProfile, firefox, bang, snippet, launcher.
+"""
+import sys; sys.dont_write_bytecode = True
+import argparse, configparser, json, os, re, shutil, subprocess
+from pathlib import Path
+
+SHARE = Path(os.environ.get("RIVEN_ADDONS_SHARE", "/usr/share/riven/addons"))
+HOME = Path(os.environ.get("HOME") or Path.home())
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = CONFIG / "riven" / "addons.json"
+SHELL_JSON = CONFIG / "riven" / "shell.json"
+SHELL_DEFAULTS = Path("/usr/share/riven/shell-defaults.json")
+KONSOLE_DIR = HOME / ".local/share/konsole"
+DRY = bool(os.environ.get("RIVEN_ADDONS_DRY"))     # tests: record external commands instead of running them
+CALLS = []
+JSON = False
+
+
+def emit(o):
+    print(json.dumps(o) if JSON else o.get("message", ""), flush=True)
+
+
+def run(cmd):
+    if DRY:
+        CALLS.append(cmd); return 0
+    try:
+        return subprocess.run(cmd, capture_output=True).returncode
+    except FileNotFoundError:
+        return 127
+
+
+def load_catalog():
+    return json.loads((SHARE / "catalog.json").read_text())
+
+
+def load_state():
+    try:
+        return json.loads(STATE.read_text()).get("state", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"version": 1, "state": st}, indent=0))
+    os.replace(tmp, STATE)
+
+
+def is_on(item, st):
+    return st.get(item["id"], item.get("default", False))
+
+
+def available(item):
+    req = item.get("requires")
+    return not req or Path(req).exists()
+
+
+# ---------------------------------------------------------------------------------------------- appliers
+def kwrite(file, group, key, value):
+    return run(["kwriteconfig6", "--file", file, "--group", group, "--key", key, str(value)])
+
+
+def kwin_reload():
+    run(["busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"])
+
+
+def shell_get():
+    try:
+        return json.loads(SHELL_JSON.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def shell_set(key, value):
+    s = shell_get()
+    s[key] = value
+    SHELL_JSON.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SHELL_JSON.with_suffix(".tmp")
+    tmp.write_text(json.dumps(s, indent=1))
+    os.replace(tmp, SHELL_JSON)            # RIVEN Shell watches the file and applies it live
+
+
+def shell_list(key):
+    s = shell_get()
+    if isinstance(s.get(key), list):
+        return list(s[key])
+    try:
+        d = json.loads(SHELL_DEFAULTS.read_text()).get(key)
+        if isinstance(d, list):
+            return list(d)
+    except (OSError, ValueError):
+        pass
+    return ["clock", "system", "gaming", "dev"] if key == "widgets" else []
+
+
+def konsole_profile():
+    """Your copy of the RIVEN terminal profile (it shadows /usr/share/konsole/Riven.profile)."""
+    p = KONSOLE_DIR / "Riven.profile"
+    if not p.exists():
+        KONSOLE_DIR.mkdir(parents=True, exist_ok=True)
+        sysp = Path("/usr/share/konsole/Riven.profile")
+        p.write_text(sysp.read_text() if sysp.exists() else "[General]\nName=Riven\nParent=FALLBACK/\n")
+    cp = configparser.RawConfigParser(strict=False)
+    cp.optionxform = str
+    cp.read(p)
+    return p, cp
+
+
+def konsole_write(p, cp):
+    with open(p, "w") as f:
+        cp.write(f, space_around_delimiters=False)
+
+
+def firefox_block(cat, st):
+    """All browser add-ons that are on (LibreWolf, and Firefox if installed), as one managed block in every profile's user.js; the look
+    add-ons (type firefoxCss) as one managed block in chrome/userChrome.css."""
+    lines, css = [], []
+    for it in cat["items"]:
+        if it["type"] == "firefox" and is_on(it, st):
+            lines.append(f'user_pref("{it["params"]["pref"]}", {json.dumps(it["params"]["value"])});')
+        elif it["type"] == "firefoxCss" and is_on(it, st) and it["params"].get("css"):
+            css.append(f'/* {it["name"]} */\n{it["params"]["css"]}')
+    if css:
+        lines.append('user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);')
+    # LibreWolf (RIVEN's browser) and Firefox, if the user installed it too: same profile format.
+    profiles = [d for root in (HOME / ".librewolf", HOME / ".mozilla/firefox") if root.is_dir()
+                for d in root.iterdir() if d.is_dir() and ((d / "prefs.js").exists() or (d / "times.json").exists())]
+    for prof in profiles:
+        uj = prof / "user.js"
+        text = uj.read_text() if uj.exists() else ""
+        text = re.sub(r"// RIVEN add-ons begin.*?// RIVEN add-ons end\n?", "", text, flags=re.S)
+        block = "// RIVEN add-ons begin (Control Center → Add-ons; changes here are replaced)\n" + "\n".join(lines) + "\n// RIVEN add-ons end\n"
+        uj.write_text(text + ("" if not text or text.endswith("\n") else "\n") + block)
+        chrome = prof / "chrome"
+        uc = chrome / "userChrome.css"
+        old = uc.read_text() if uc.exists() else ""
+        old = re.sub(r"/\* RIVEN add-ons begin.*?/\* RIVEN add-ons end \*/\n?", "", old, flags=re.S)
+        if css or old.strip():
+            chrome.mkdir(exist_ok=True)
+            cblock = ("/* RIVEN add-ons begin (Control Center → Add-ons; changes here are replaced) */\n" + "\n".join(css)
+                      + "\n/* RIVEN add-ons end */\n") if css else ""
+            uc.write_text(old + ("" if not old or old.endswith("\n") else "\n") + cblock)
+    return len(profiles)
+
+
+def apply(item, on, cat, st):
+    t, p = item["type"], item["params"]
+    if t == "kwinEffect":
+        kwrite("kwinrc", "Plugins", p["plugin"] + "Enabled", "true" if on else "false")
+        run(["busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "loadEffect" if on else "unloadEffect", "s", p["plugin"]])
+    elif t == "kconfig":
+        kwrite(p["file"], p["group"], p["key"], p["on"] if on else p["off"])
+        if p.get("reload") == "kwin":
+            kwin_reload()
+    elif t == "kconfigMulti":
+        if on:
+            for k, v in p["values"].items():
+                kwrite(p["file"], p["group"], k, v)
+            if p.get("reload") == "kwin":
+                kwin_reload()
+    elif t == "xkbOption":
+        f = CONFIG / "kxkbrc"
+        cp = configparser.RawConfigParser(strict=False); cp.optionxform = str
+        cp.read(f)
+        opts = [o for o in cp.get("Layout", "Options", fallback="").split(",") if o]
+        opts = [o for o in opts if o != p["option"]] + ([p["option"]] if on else [])
+        kwrite("kxkbrc", "Layout", "Options", ",".join(opts))
+        kwrite("kxkbrc", "Layout", "ResetOldOptions", "true")
+        run(["busctl", "--user", "emit", "/Layouts", "org.kde.keyboard", "reloadConfig"])
+    elif t == "shell":
+        shell_set(p["key"], p["on"] if on else p["off"])
+    elif t in ("shellList", "shellListOff"):
+        lst = [x for x in shell_list(p["key"]) if x != p["item"]]
+        if (t == "shellList") == on:
+            lst.append(p["item"])
+        shell_set(p["key"], lst)
+    elif t == "konsoleScheme":
+        if on:
+            prof, cp = konsole_profile()
+            if not cp.has_section("Appearance"):
+                cp.add_section("Appearance")
+            cp.set("Appearance", "ColorScheme", p["scheme"])
+            konsole_write(prof, cp)
+    elif t == "konsoleProfile":
+        if on or "off" in p:
+            prof, cp = konsole_profile()
+            if not cp.has_section(p["group"]):
+                cp.add_section(p["group"])
+            cp.set(p["group"], p["key"], p["value"] if on else p["off"])
+            konsole_write(prof, cp)
+    elif t in ("firefox", "firefoxCss"):
+        firefox_block(cat, st)
+    # bang, snippet, launcher: the launcher reads the state file itself
+
+
+def set_item(cat, item_id, on):
+    items = {i["id"]: i for i in cat["items"]}
+    it = items.get(item_id)
+    if not it:
+        raise ValueError(f"no add-on {item_id}")
+    if not available(it):
+        raise ValueError(f"{it['name']} needs something that is not installed")
+    st = load_state()
+    group = it.get("group") if it.get("exclusive") else None
+    if group:
+        members = [i for i in cat["items"] if i.get("group") == group]
+        if not on:                         # switching an exclusive choice off = back to the group's default
+            default = next((m for m in members if m.get("default")), None)
+            if not default or default["id"] == it["id"]:
+                return st, it, "This is already the default choice."
+            it, on = default, True
+        for m in members:
+            st[m["id"]] = m["id"] == it["id"]
+    else:
+        st[it["id"]] = on
+    save_state(st)
+    apply(it, on, cat, st)
+    return st, it, f"{it['name']}: {'on' if on else 'off'}"
+
+
+def main(argv=None):
+    global JSON
+    ap = argparse.ArgumentParser(prog="riven-addons")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list"); sub.add_parser("sync"); sub.add_parser("reset")
+    s = sub.add_parser("set"); s.add_argument("id"); s.add_argument("state", choices=["on", "off"])
+    a = ap.parse_args(argv)
+    JSON = a.json
+    try:
+        cat = load_catalog()
+        if a.cmd == "list":
+            st = load_state()
+            out = [dict(i, on=is_on(i, st), available=available(i)) for i in cat["items"]]
+            emit({"type": "data", "domain": "addons", "categories": cat["categories"], "items": out,
+                  "count": len(out), "on": sum(1 for i in out if i["on"])})
+        elif a.cmd == "set":
+            st, it, msg = set_item(cat, a.id, a.state == "on")
+            emit({"type": "ok", "message": msg, "id": it["id"]})
+        elif a.cmd == "sync":
+            st = load_state()
+            n = firefox_block(cat, st)
+            for it in cat["items"]:
+                if it["type"] in ("konsoleScheme", "konsoleProfile") and it["id"] in st and is_on(it, st):
+                    apply(it, True, cat, st)
+            emit({"type": "ok", "message": f"Add-ons applied ({n} browser profile(s))."})
+        elif a.cmd == "reset":
+            save_state({})
+            for it in cat["items"]:
+                if it["type"] in ("shell", "shellList", "shellListOff", "kwinEffect", "kconfig") and not it.get("exclusive"):
+                    apply(it, it.get("default", False), cat, {})
+                elif it.get("exclusive") and it.get("default"):
+                    apply(it, True, cat, {})
+            firefox_block(cat, {})
+            emit({"type": "ok", "message": "Every add-on is back to its default."})
+    except (ValueError, OSError) as e:
+        emit({"type": "error", "message": str(e)})
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

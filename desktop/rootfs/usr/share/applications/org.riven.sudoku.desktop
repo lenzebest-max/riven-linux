@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.ksudoku presented as "Sudoku" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Sudoku
+GenericName=Number puzzle
+Comment=Fill the grid so every row, column and box has each number once
+Icon=riven-sudoku
+Exec=ksudoku %u
+TryExec=ksudoku
+Terminal=false
+Categories=Qt;KDE;Game;LogicGame;
+Keywords=sudoku;numbers;puzzle;ksudoku;
+StartupNotify=true
+StartupWMClass=org.kde.ksudoku
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.ksudoku

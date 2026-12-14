@@ -1,0 +1,45 @@
+# RIVEN installer branding (Calamares 3.3). Images are generated at build time
+# by desktop/assets/generate.sh from the RIVEN mark.
+---
+componentName:  riven
+
+welcomeStyleCalamares:   false
+welcomeExpandingLogo:    true
+windowExpanding:    normal
+windowSize:         1024px,680px
+windowPlacement:    center
+sidebar:            qml
+navigation:         widget
+
+strings:
+    productName:         RIVEN Linux
+    shortProductName:    RIVEN
+    version:             0.2.0-dev
+    shortVersion:        0.2
+    versionedName:       RIVEN Linux 0.2
+    shortVersionedName:  RIVEN 0.2
+    bootloaderEntryName: RIVEN
+    productUrl:          https://example.invalid/riven
+    supportUrl:          https://example.invalid/riven
+    knownIssuesUrl:      https://example.invalid/riven
+    releaseNotesUrl:     https://example.invalid/riven
+    donateUrl:           https://example.invalid/riven
+
+images:
+    productLogo:         "logo.png"
+    productIcon:         "logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+slideshowAPI:            2
+
+# Prime palette (DESIGN_SYSTEM.md); the QML sidebar draws its own colours, these cover
+# Calamares' built-in widget sidebar if the QML one ever fails to load.
+style:
+   SidebarBackground:        "#09090F"
+   SidebarText:              "#8C89A0"
+   SidebarTextCurrent:       "#FFFFFF"
+   SidebarBackgroundCurrent: "#713BDE"
+
+uploadServer :
+    type:    "none"

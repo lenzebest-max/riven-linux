@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Control Center
+GenericName=Settings
+Comment=Settings, hardware, Task Manager, services and appearance
+Exec=riven-control
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=settings;preferences;control;panel;task manager;display;sound;network;wifi;bluetooth;power;appearance;
+StartupNotify=true

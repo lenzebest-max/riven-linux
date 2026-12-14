@@ -1,0 +1,156 @@
+Source: riven
+Section: x11
+Priority: optional
+Maintainer: RIVEN Linux <riven@example.invalid>
+Build-Depends: debhelper-compat (= 13),
+               cmake, ninja-build, pkg-config, extra-cmake-modules,
+               qt6-base-dev, qt6-base-private-dev, qt6-declarative-dev, qt6-declarative-private-dev,
+               qt6-wayland-dev, qt6-shadertools-dev, qt6-svg-dev, qt6-multimedia-dev, qml6-module-qtmultimedia,
+               liblayershellqtinterface-dev, kwayland-dev, libkf6windowsystem-dev,
+               libkf6globalaccel-dev, plasma-wayland-protocols, libwayland-dev, wayland-protocols,
+               librsvg2-bin, python3, yara, fonts-inter, fonts-jetbrains-mono, fontconfig, grub-common
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://example.invalid/riven
+
+Package: riven-shell
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         qt6-wayland, qt6-svg-plugins, layer-shell-qt,
+         qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates,
+         qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-effects,
+         qml6-module-qtquick-shapes, qml6-module-qtquick-particles, qml6-module-qtqml-workerscript,
+         qml6-module-qtcore, qml6-module-qt5compat-graphicaleffects, qml6-module-qtquick-dialogs,
+         kwin-wayland, systemd
+Recommends: riven-session, riven-theme
+Description: RIVEN Shell, the RIVEN desktop
+ Draws the RIVEN desktop on KWin: living wallpaper and widgets, dock and taskbar,
+ launcher, quick settings, notification server and centre, on-screen display.
+
+Package: riven-control
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         qt6-wayland, qt6-svg-plugins,
+         qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates,
+         qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtquick-effects,
+         qml6-module-qtquick-shapes, qml6-module-qtquick-particles, qml6-module-qtqml-workerscript, qml6-module-qtcore,
+         qml6-module-qt5compat-graphicaleffects, qml6-module-qtquick-dialogs,
+         python3, pkexec, curl, tar, udisks2, flatpak, libnss3, nftables, iproute2, rsync,
+         qml6-module-qtmultimedia, libqt6multimedia6
+Recommends: pkexec, riven-recovery, libkscreen-bin, pulseaudio-utils, network-manager,
+            power-profiles-daemon, brightnessctl, rfkill, bluez
+Description: RIVEN Control Center
+ Settings for the RIVEN desktop: system, appearance, environments, display, sound,
+ network, Bluetooth, power, task manager, storage, services and backup & recovery.
+
+Package: riven-session
+Architecture: all
+Depends: ${misc:Depends}, riven-shell, riven-theme,
+         kwin-wayland, kwin-common, kwin-data, kwin-style-breeze, xwayland, sddm,
+         dbus-user-session, polkit-kde-agent-1, xdg-desktop-portal-kde, plasma-integration,
+         libkscreenlocker6, qml6-module-qtquick, qml6-module-qtquick-shapes, qml6-module-qtcore, fonts-inter,
+         util-linux
+Description: RIVEN desktop session (KWin + RIVEN Shell)
+ The Wayland session started by the login screen, RIVEN's KWin, KDE and SDDM
+ defaults, the application menu definition and RIVEN's lock screen.
+
+Package: riven-theme
+Architecture: all
+Depends: ${misc:Depends}
+Recommends: plymouth, sddm
+Description: RIVEN artwork: boot splash, login, GRUB theme, sounds, icons and fonts
+ Plymouth boot animation, SDDM login theme, GRUB theme, synthesised system sounds,
+ the RIVEN icon, colour schemes and the Space Grotesk display font (SIL OFL 1.1).
+
+Package: riven-base
+Architecture: all
+Depends: ${misc:Depends}, base-files, initramfs-tools, nftables, systemd-zram-generator
+Description: RIVEN system identity, privacy and security defaults
+ Identifies the system as RIVEN Linux (/usr/lib/os-release, diverted from
+ base-files; console banner in /etc/issue.d), and sets RIVEN's defaults: a firewall that blocks incoming
+ connections (riven-firewall.service), kernel hardening and gaming settings
+ (sysctl), Wi-Fi MAC and IPv6 address privacy (NetworkManager), the LibreWolf
+ browser policy: no telemetry, HTTPS-only and uBlock Origin always on (ads,
+ trackers and malware domains blocked on every site), system log limits, the initramfs
+ defaults and the helpers the installer runs inside the new system.
+
+Package: riven-recovery
+Architecture: all
+Depends: ${misc:Depends}, snapper, btrfs-progs, grub2-common, pkexec, initramfs-tools
+Description: RIVEN snapshots, rollback and snapshot boot
+ riven-recovery (create, delete, restore, undo), the "RIVEN snapshots" boot menu,
+ the initramfs hook that boots a snapshot with a temporary RAM overlay, and the
+ polkit action used by the Recovery Center.
+
+Package: riven-report
+Architecture: all
+Depends: ${misc:Depends}, pkexec, pciutils, usbutils, iproute2, util-linux
+Description: RIVEN diagnostic report (user-initiated, local only)
+ Collects hardware and system information into one local archive for
+ troubleshooting. Runs only when you start it, makes no network connections and
+ removes personal details (user and host names, MAC and IP addresses, serial
+ numbers, Wi-Fi names) before saving.
+
+Package: riven-archive-keyring
+Architecture: all
+Depends: ${misc:Depends}
+Description: RIVEN package repository key and source
+ The public key that signs RIVEN's apt repository and its apt source entry
+ (disabled until the build names a repository address).
+
+Package: riven-installer
+Architecture: all
+Depends: ${misc:Depends}, riven-live, calamares, squashfs-tools, rsync, os-prober,
+         efibootmgr, grub-efi-amd64-bin, grub-pc-bin, cryptsetup-initramfs, sudo
+Description: RIVEN installer (live media only)
+ RIVEN's configuration, branding and launcher for the Calamares installer engine.
+ Removed from the installed system by the installer itself.
+
+Package: riven-live
+Architecture: all
+Depends: ${misc:Depends}, live-boot, sudo, polkitd
+Description: RIVEN live session setup (live media only)
+ Live-boot integration: automatic sign-in option and the live user's
+ administrator rules, created at boot in RAM and never written to an installed
+ system. Removed by the installer.
+
+Package: riven-tests
+Architecture: all
+Depends: ${misc:Depends}, systemd
+Description: RIVEN automated test hooks (inert unless requested)
+ The in-guest probe and installer test drivers used by RIVEN's QEMU and VirtualBox
+ tests. Nothing runs unless the kernel command line carries riven.test=desktop.
+ Removed by the installer.
+
+Package: riven-desktop
+Architecture: all
+Depends: ${misc:Depends}, riven-base, riven-session, riven-shell, riven-control, riven-theme, riven-security, riven-gaming,
+         riven-recovery, riven-report, riven-archive-keyring, linux-image-riven
+Recommends: linux-headers-riven
+Description: RIVEN Linux desktop (metapackage)
+ Installs everything that makes an RIVEN desktop, including the RIVEN kernel, so
+ that apt keeps all of it up to date.
+
+Package: riven-security
+Architecture: all
+Depends: ${misc:Depends}, python3, clamav, clamav-freshclam, yara, rkhunter, chkrootkit, iproute2, pkexec, libnotify-bin, konsole
+Recommends: lynis
+Description: RIVEN Security Center back end: malware, crypto-miner and rootkit scanner
+ riven-scan scans files with ClamAV and RIVEN's own YARA rules, finds running
+ crypto-miners (known programs, mining-pool connections, deleted or temporary
+ executables), suspicious autostart entries and rootkits (rkhunter, chkrootkit), and
+ quarantines, restores or deletes what it finds. riven-tools installs the RIVEN
+ Security Toolkit (Nmap, John the Ripper, Wireshark, Hashcat and more) from Debian.
+ User timers alert on running crypto-miners and run a weekly quick scan. Nothing
+ is uploaded: files and hashes stay on the computer.
+
+Package: riven-gaming
+Architecture: all
+Depends: ${misc:Depends}, python3, gamemode, mangohud, pkexec, systemd, power-profiles-daemon, vulkan-tools
+Recommends: steam-devices, goverlay
+Description: RIVEN Gaming Center back end
+ riven-games lists installed games from Steam, Heroic (Epic, GOG) and Lutris and
+ launches them, switches RIVEN game mode (Feral GameMode held on plus the performance
+ power profile), installs GE-Proton for Steam after verifying its SHA-512 checksum,
+ and installs Steam (after the user accepts its licence), Lutris, Wine, Gamescope,
+ CoreCtrl or vkBasalt from Debian on request.

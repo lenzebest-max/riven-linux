@@ -1,0 +1,24 @@
+#!/bin/sh
+# RIVEN live media setup (riven-live-setup.service: live boots only, before the display
+# manager). Everything written here lands in the live session's RAM overlay; the installer
+# copies the read-only system image, so none of it can reach an installed system.
+#   - the live user's passwordless sudo and polkit rules (live media convention)
+#   - riven.autologin=1 on the kernel command line: sign the live user straight in
+#     (the "automatic sign-in" boot entry and the automated desktop test)
+set -e
+grep -qw 'boot=live' /proc/cmdline || exit 0
+install -D -m 0440 /usr/lib/riven/live/sudoers /etc/sudoers.d/90-riven-live
+install -D -m 0644 /usr/lib/riven/live/49-riven-live.rules /etc/polkit-1/rules.d/49-riven-live.rules
+# Trying RIVEN on a computer with Windows must not change Windows: NTFS drives opened from
+# the live session (Files, udisks) are mounted read-only (SECURITY_MODEL.md §7).
+install -D -m 0644 /usr/lib/riven/live/udisks2-mount_options.conf /etc/udisks2/mount_options.conf
+if grep -qw 'riven.autologin=1' /proc/cmdline; then
+  mkdir -p /etc/sddm.conf.d
+  cat > /etc/sddm.conf.d/20-riven-autologin.conf <<CONF
+[Autologin]
+User=riven
+Session=riven
+Relogin=false
+CONF
+fi
+exit 0

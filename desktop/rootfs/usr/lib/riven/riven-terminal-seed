@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""RIVEN terminal defaults for one account, applied once (stamp: ~/.local/state/riven/terminal-v1).
+
+Konsole itself needs nothing per account (its RIVEN profile and settings come from
+/usr/share/konsole and /etc/xdg/konsolerc). This covers what only lives in the home folder:
+  * btop: RIVEN theme, square corners, transparent background (new btop.conf; an existing one only
+    gets the theme if it still uses btop's Default theme)
+  * cava: RIVEN colours (only when the account has no cava config yet)
+  * Konsole, accounts that used Konsole before: a personal copy of the RIVEN profile (made by the
+    Add-ons page) gains the profile's new settings; settings the account already has stay as they are.
+No setting the account chose is overwritten. Run by /usr/share/riven/terminal/bashrc (first terminal) and by
+riven-rice; safe to run any number of times.
+  riven-terminal-seed [--force]
+"""
+import sys; sys.dont_write_bytecode = True
+import configparser, os, re, shutil
+from pathlib import Path
+
+HOME = Path(os.environ.get("HOME") or Path.home())
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "riven"
+STAMP = STATE / "terminal-v1"
+SHARE = Path(os.environ.get("RIVEN_TERMINAL_SHARE", "/usr/share/riven/terminal"))
+SYS_PROFILE = Path(os.environ.get("RIVEN_KONSOLE_PROFILE", "/usr/share/konsole/Riven.profile"))
+BTOP_THEME = "/usr/share/btop/themes/riven.theme"
+
+BTOP_CONF = f'''#? Config file for btop (RIVEN defaults; btop fills in everything else)
+color_theme = "{BTOP_THEME}"
+theme_background = False
+truecolor = True
+rounded_corners = False
+graph_symbol = "braille"
+shown_boxes = "cpu mem net proc"
+update_ms = 1500
+proc_gradient = True
+'''
+
+
+def ini(path):
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    cp.read(path, encoding="utf-8")
+    return cp
+
+
+def btop():
+    conf = CONFIG / "btop" / "btop.conf"
+    if not conf.exists():
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(BTOP_CONF)
+        return
+    txt = conf.read_text(errors="replace")
+    new = re.sub(r'^color_theme\s*=\s*"(Default)?"\s*$', f'color_theme = "{BTOP_THEME}"', txt, flags=re.M)
+    if new != txt:
+        conf.write_text(new)
+
+
+def cava():
+    conf = CONFIG / "cava" / "config"
+    src = SHARE / "cava.conf"
+    if not conf.exists() and src.exists():
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, conf)
+
+
+def konsole_profile():
+    mine = HOME / ".local/share/konsole/Riven.profile"
+    if not mine.exists() or not SYS_PROFILE.exists():
+        return
+    sysp, cp = ini(SYS_PROFILE), ini(mine)
+    changed = False
+    for sec in sysp.sections():
+        if not cp.has_section(sec):
+            cp.add_section(sec)
+        for k, v in sysp.items(sec):
+            if not cp.has_option(sec, k):
+                cp.set(sec, k, v)
+                changed = True
+    if changed:
+        with open(mine, "w", encoding="utf-8") as f:
+            cp.write(f, space_around_delimiters=False)
+
+
+def main():
+    if STAMP.exists() and "--force" not in sys.argv:
+        return 0
+    for step in (btop, cava, konsole_profile):
+        try:
+            step()
+        except OSError as e:
+            print(f"riven-terminal-seed: {step.__name__}: {e}", file=sys.stderr)
+    STATE.mkdir(parents=True, exist_ok=True)
+    STAMP.touch()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

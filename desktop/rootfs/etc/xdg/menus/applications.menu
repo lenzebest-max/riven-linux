@@ -1,0 +1,13 @@
+<!DOCTYPE Menu PUBLIC "-//freedesktop//DTD Menu 1.0//EN"
+ "http://www.freedesktop.org/standards/menu-spec/1.0/menu.dtd">
+<!-- RIVEN application menu (freedesktop menu spec). KDE's application index
+     (kbuildsycoca6) is built from this file; KWin uses that index to decide
+     which programs may use its restricted Wayland protocols (RIVEN Shell's
+     window list). Plasma ships its own menu; RIVEN does not install Plasma. -->
+<Menu>
+  <Name>Applications</Name>
+  <DefaultAppDirs/>
+  <DefaultDirectoryDirs/>
+  <DefaultMergeDirs/>
+  <Include><All/></Include>
+</Menu>

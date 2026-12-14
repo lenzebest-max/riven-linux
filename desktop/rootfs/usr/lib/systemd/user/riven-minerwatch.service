@@ -1,0 +1,10 @@
+[Unit]
+Description=RIVEN Security: alert on running crypto-miners
+
+[Service]
+Type=oneshot
+# Background slice (CPU weight 30 against 100 for apps), not "idle": a miner that keeps every core
+# busy must not be able to starve the check that looks for it.
+Slice=background.slice
+Nice=10
+ExecStart=/usr/lib/riven/riven-security-watch miners

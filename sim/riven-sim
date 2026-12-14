@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# RIVEN Simulator launcher — run inside Linux (WSL2 or native).
+# Boots the built RIVEN ISO in QEMU and serves a browser view at
+# http://localhost:7700/ (listens on 127.0.0.1 only).
+source "$(dirname "${BASH_SOURCE[0]}")/../build/lib/common.sh"
+ensure_dirs
+
+ISO="$RIVEN_OUT/riven-$RIVEN_VERSION-smoke-x86_64.iso"
+[[ -f "$ISO" ]] || die "no ISO at $ISO — build it first: build/riven-build all"
+command -v qemu-system-x86_64 >/dev/null || die "qemu-system-x86_64 not installed"
+
+fetch_verified "$NOVNC_URL" "$NOVNC_SHA256"
+NOVNC_DIR="$RIVEN_SRC/noVNC-$NOVNC_VERSION"
+extract_once "$RIVEN_SOURCES/$(basename "$NOVNC_URL")" "$NOVNC_DIR"
+
+export RIVEN_WORK RIVEN_NOVNC_DIR="$NOVNC_DIR" RIVEN_SIM_ISO="$ISO"
+exec python3 -u "$RIVEN_ROOT/sim/riven_sim.py"

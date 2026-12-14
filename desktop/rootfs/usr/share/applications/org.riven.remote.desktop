@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.krdc presented as "Remote Desktop" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Remote Desktop
+GenericName=Remote desktop
+Comment=Connect to another computer
+Icon=riven-remote
+Exec=krdc %u
+TryExec=krdc
+Terminal=false
+Categories=Qt;KDE;Network;RemoteAccess;
+Keywords=remote;remote desktop;rdp;vnc;krdc;
+StartupNotify=true
+StartupWMClass=org.kde.krdc
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.krdc

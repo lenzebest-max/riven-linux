@@ -1,0 +1,15 @@
+/* RIVEN terminal tab bar (Konsole, konsolerc TabBarUserStyleSheetFile). Square, quiet, one
+   Lavender line under the current tab. */
+QTabBar { background: #09090F; }
+QTabBar::tab {
+    min-width: 7em;
+    max-width: 24em;
+    padding: 5px 14px;
+    margin: 0;
+    border: none;
+    border-bottom: 1px solid #2E2D40;
+    background: #09090F;
+    color: #8C89A0;
+}
+QTabBar::tab:hover:!selected { background: #11111A; color: #B4B1C4; }
+QTabBar::tab:selected { background: #171722; color: #E8E5F0; border-bottom: 1px solid #A879FF; }

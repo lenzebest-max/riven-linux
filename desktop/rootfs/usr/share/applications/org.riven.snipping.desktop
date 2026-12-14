@@ -1,0 +1,19 @@
+[Desktop Entry]
+# RIVEN wrapper: org.flameshot.Flameshot presented as "Snipping Tool" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+# riven-snip starts Flameshot so that it captures on RIVEN's Wayland session, saves every snip to
+# Pictures/Screenshots and copies it (the same as Print and Win+Shift+S).
+Type=Application
+Name=Snipping Tool
+GenericName=Screenshots
+Comment=Capture an area of the screen, then draw on it
+Icon=riven-snipping
+Exec=/usr/lib/riven/riven-snip region
+TryExec=flameshot
+Terminal=false
+Categories=Qt;KDE;Utility;Graphics;
+Keywords=screenshot;snip;snipping;capture;annotate;print screen;flameshot;
+StartupNotify=false
+StartupWMClass=org.flameshot.Flameshot
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.flameshot.Flameshot

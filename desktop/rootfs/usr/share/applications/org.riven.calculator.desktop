@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kcalc presented as "Calculator" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=Standard and scientific calculator
+Icon=riven-calculator
+Exec=kcalc
+TryExec=kcalc
+Terminal=false
+Categories=Qt;KDE;Utility;Calculator;
+Keywords=calculator;calc;math;kcalc;
+StartupNotify=true
+StartupWMClass=org.kde.kcalc
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kcalc

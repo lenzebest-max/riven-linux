@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "notice": "Cyber Lab is for learning. Every mission runs only on this computer. Only test computers and networks you own or have written permission to test: anything else is illegal in most countries.",
+  "categories": [
+    { "id": "recon", "name": "Information gathering", "desc": "Find out what is running and listening." },
+    { "id": "vuln", "name": "Vulnerability analysis", "desc": "Spot weak settings and outdated software before others do." },
+    { "id": "web", "name": "Web applications", "desc": "How websites leak things they shouldn't." },
+    { "id": "passwords", "name": "Password attacks", "desc": "Why weak passwords fall in seconds, and how to audit them." },
+    { "id": "wireless", "name": "Wireless", "desc": "How Wi-Fi security works and how to audit your own network." },
+    { "id": "sniffing", "name": "Sniffing & spoofing", "desc": "Read network traffic and see what travels unencrypted." },
+    { "id": "exploit", "name": "Exploitation & infrastructure", "desc": "Windows networks, file shares and tunnels." },
+    { "id": "reversing", "name": "Reverse engineering", "desc": "Look inside programs to see what they really do." },
+    { "id": "forensics", "name": "Forensics", "desc": "Recover deleted files and read hidden traces." },
+    { "id": "audit", "name": "System audit & hardening", "desc": "Check your own computer for intruders and weak spots." },
+    { "id": "reporting", "name": "Reporting", "desc": "Write down what you found so it gets fixed." }
+  ],
+  "missions": [
+    {
+      "id": "first-scan", "title": "Your first port scan", "category": "recon", "level": 1,
+      "summary": "Find which doors are open on a practice service and read what's behind them.",
+      "story": "Programs talk to the network through numbered doors called ports. A port scanner knocks on each door and lists the ones that answer. The lab has opened five practice ports on this computer. One of them doesn't say what it is. Find it.",
+      "tools": ["nmap", "ncat"],
+      "steps": [
+        { "text": "Scan the lab's port range on this computer only.", "cmd": "nmap -p 47100-47199 127.0.0.1" },
+        { "text": "Ask each open port what it is (service and version detection).", "cmd": "nmap -sV -p 47100-47199 127.0.0.1" },
+        { "text": "Connect to the port that looks odd and read its greeting.", "cmd": "ncat 127.0.0.1 PORT" },
+        { "text": "Paste the flag it shows into the box below." }
+      ],
+      "hints": ["You should see five open ports between 47100 and 47199.", "Four of them name a service. Connect to the one that doesn't.", "ncat prints whatever the port says first. The flag starts with RIVEN{."],
+      "targets": [{ "host": "127.0.0.1", "port": 47101, "what": "five practice ports, 47100-47199" }],
+      "success": "Nice. You just did what every security check starts with: finding out what's listening.",
+      "answerSha256": "2e403dec577fea3c3fcaca62368899955deb83b6166af94f770493035f783d9b"
+    },
+    {
+      "id": "say-hello", "title": "Talk to a service", "category": "recon", "level": 1,
+      "summary": "Some services only answer if you say the right thing.",
+      "story": "Many network programs speak simple text. You can talk to them by hand with ncat, just like a browser or mail program would. The practice service on port 47130 is waiting for a greeting.",
+      "tools": ["ncat"],
+      "steps": [
+        { "text": "Connect to the service.", "cmd": "ncat 127.0.0.1 47130" },
+        { "text": "Read what it asks for, type it, then press Enter." },
+        { "text": "Paste the flag into the box below." }
+      ],
+      "hints": ["It tells you the magic word in its first line.", "Type HELLO and press Enter."],
+      "targets": [{ "host": "127.0.0.1", "port": 47130, "what": "text greeting service" }],
+      "success": "That's banner grabbing and manual protocol talk: the basis of a lot of troubleshooting and testing.",
+      "answerSha256": "aadaaed81e5cf84e53f23eed53b1077abea8b77697b8c9fe2b758a950dbdaf04"
+    },
+    {
+      "id": "hidden-page", "title": "The page nobody linked", "category": "web", "level": 1,
+      "summary": "A small bakery website hides its staff notes. Or thinks it does.",
+      "story": "Websites often have a file called robots.txt that asks search engines not to visit some pages. It doesn't protect anything: it's public, and it points straight at what the owner didn't want found. The practice site runs on port 47140.",
+      "tools": ["curl", "gobuster", "ffuf"],
+      "steps": [
+        { "text": "Open the site in the browser or with curl.", "cmd": "curl http://127.0.0.1:47140/" },
+        { "text": "Read the robots.txt file.", "cmd": "curl http://127.0.0.1:47140/robots.txt" },
+        { "text": "Visit the path it mentions and find the flag." }
+      ],
+      "hints": ["Look for a line that starts with Disallow.", "Don't forget the slash at the end of the path."],
+      "targets": [{ "host": "127.0.0.1", "port": 47140, "what": "practice website" }],
+      "success": "Lesson: hiding a page isn't the same as protecting it. Real sites need a login for private pages.",
+      "answerSha256": "a6ce89316f894b299dfe1cd418cb3512dd8f70a50daf0b8d3a6a0325799b3a8e"
+    },
+    {
+      "id": "weak-password", "title": "Audit a weak password", "category": "passwords", "level": 2,
+      "summary": "See how fast a common password falls to a wordlist.",
+      "story": "Websites and computers store passwords as hashes: scrambled fingerprints that can't be turned back directly. But if the password is common, an auditor can hash a list of common passwords and compare. hash.txt holds the hash of your own practice account. Is its password strong?",
+      "tools": ["hashid", "john"],
+      "steps": [
+        { "text": "Open a terminal in the mission folder and look at the files.", "cmd": "cat hash.txt" },
+        { "text": "Identify what kind of hash it is.", "cmd": "hashid -m $(cut -d: -f2 hash.txt)" },
+        { "text": "Try the wordlist against it with John the Ripper.", "cmd": "john --format=raw-sha256 --wordlist=wordlist.txt hash.txt" },
+        { "text": "Show the result.", "cmd": "john --show --format=raw-sha256 hash.txt" },
+        { "text": "Type the password you found into the box (the RIVEN{ } around it is optional)." }
+      ],
+      "hints": ["64 hex characters usually means SHA-256.", "john --show prints lab-user:PASSWORD."],
+      "targets": [],
+      "success": "It took less than a second. Use long, unique passwords (a password manager helps) and they won't be in any list.",
+      "answerSha256": "85b4e52e6369f252c2e46d80657b138433a9ffde6921660c8d2ddbc5d3dc6c2e"
+    },
+    {
+      "id": "packet-detective", "title": "Packet detective", "category": "sniffing", "level": 2,
+      "summary": "Find a password that was sent without encryption.",
+      "story": "capture.pcap is a recording of network traffic from a test shop that still uses plain HTTP. Someone signed in. Because nothing was encrypted, their password travelled across the network in the clear.",
+      "tools": ["wireshark", "tshark"],
+      "steps": [
+        { "text": "Open the capture in Wireshark (or list it with tshark).", "cmd": "tshark -r capture.pcap" },
+        { "text": "Filter for login forms that were sent.", "cmd": "tshark -r capture.pcap -Y 'http.request.method == \"POST\"' -T fields -e http.file_data" },
+        { "text": "In Wireshark: right-click the POST packet → Follow → TCP Stream." },
+        { "text": "Type the password into the box." }
+      ],
+      "hints": ["Look for a POST to /login.", "The form data looks like user=...&password=..."],
+      "targets": [],
+      "success": "This is why the padlock (HTTPS) matters: with it, all you'd see is scrambled data.",
+      "answerSha256": "eff4c57c78a23bb9b4317a4e8499127b022b9a2800038df6652762dfffcbe31c"
+    },
+    {
+      "id": "deleted-photo", "title": "Recover a deleted photo", "category": "forensics", "level": 2,
+      "summary": "A USB stick was wiped. Was it, though?",
+      "story": "usb-stick.img is a copy of a stick whose files were deleted. Deleting usually only forgets where a file is; the bytes stay until something overwrites them. File carving tools search the raw data for the start and end of known file types.",
+      "tools": ["foremost", "binwalk", "libimage-exiftool-perl"],
+      "steps": [
+        { "text": "Look for known file types inside the image.", "cmd": "binwalk usb-stick.img" },
+        { "text": "Carve them out.", "cmd": "foremost -t png -i usb-stick.img -o carved" },
+        { "text": "Read the recovered picture's hidden comment.", "cmd": "exiftool carved/png/*.png" },
+        { "text": "Paste the flag into the box." }
+      ],
+      "hints": ["binwalk should find one PNG image.", "The flag is in the Comment field."],
+      "targets": [],
+      "success": "Before you sell or give away a drive, wipe it properly (or encrypt it from day one).",
+      "answerSha256": "53442b8d68bf16f626cf1772da706ede7bf719722fb4f4532b32b6458834c54b"
+    },
+    {
+      "id": "photo-metadata", "title": "What photos give away", "category": "forensics", "level": 1,
+      "summary": "A photo can carry who took it, with what, and where.",
+      "story": "Pictures often carry hidden metadata: the camera, the software, sometimes the exact place. beach.png was posted online. What does it say about its owner?",
+      "tools": ["libimage-exiftool-perl"],
+      "steps": [
+        { "text": "Read all metadata in the picture.", "cmd": "exiftool beach.png" },
+        { "text": "Notice the author and location fields, then find the flag in the comment." }
+      ],
+      "hints": ["exiftool lists every field; the flag starts with RIVEN{."],
+      "targets": [],
+      "success": "Many apps strip this when you share, but not all. exiftool -all= photo.png removes it.",
+      "answerSha256": "7a89178093b6a8a252e0191b40b085cf34d92afacc95b3554ecd59782459a115"
+    },
+    {
+      "id": "intruder-autostart", "title": "Find the intruder's autostart", "category": "audit", "level": 2,
+      "summary": "Something starts every time this practice user signs in. Something shouldn't.",
+      "story": "Malware likes to stay. On Linux desktops a common trick is a file in ~/.config/autostart. The mission folder contains a copy of a user's home with five autostart entries. One is not what it claims to be.",
+      "tools": ["coreutils"],
+      "steps": [
+        { "text": "List the autostart entries.", "cmd": "ls -la home/.config/autostart" },
+        { "text": "Read them and compare the Exec lines.", "cmd": "grep -H Exec home/.config/autostart/*.desktop" },
+        { "text": "The odd one carries a note in base64. Decode it.", "cmd": "echo TEXT | base64 -d" },
+        { "text": "Paste the flag into the box. (You can check your real autostart in Control Center → Startup & services.)" }
+      ],
+      "hints": ["Real apps run from /usr/bin, not from a hidden folder in .cache.", "Look at the X-Note line."],
+      "targets": [],
+      "success": "Hidden folders, vague names and NoDisplay=true are classic warning signs. Security Center checks for these too.",
+      "answerSha256": "dd38abc70eb77fe76cecd5a73260bff737ec9315b60b98eb26c5f7432c5f8add"
+    },
+    {
+      "id": "read-the-logs", "title": "Read the logs", "category": "audit", "level": 2,
+      "summary": "Someone kept guessing until they got in. Who?",
+      "story": "auth.log is a copy of a server's sign-in log. Most of it is normal. Somewhere in it, one address tried the admin password again and again, and then got in.",
+      "tools": ["coreutils"],
+      "steps": [
+        { "text": "Find the failed sign-ins.", "cmd": "grep 'Failed password' auth.log | head" },
+        { "text": "Count them per address.", "cmd": "grep 'Failed password' auth.log | awk '{print $(NF-3)}' | sort | uniq -c | sort -rn | head" },
+        { "text": "Check whether that address later got in.", "cmd": "grep Accepted auth.log | grep ADDRESS" },
+        { "text": "Type the attacker's address into the box." }
+      ],
+      "hints": ["One address has far more failures than the rest.", "The answer is an IP address like 203.0.113.x."],
+      "targets": [],
+      "success": "Lesson: use keys instead of passwords for remote access, and let a tool block repeated guessing.",
+      "answerSha256": "d53f905a5ab7be02c0e1d49c7687382075fbd16abe060cb2704624629fd02e94"
+    },
+    {
+      "id": "crackme", "title": "Open the vault", "category": "reversing", "level": 3,
+      "summary": "A program checks a password. Read it instead of guessing.",
+      "story": "vault.py asks for a password. Guessing would take forever, but the program has to know the answer to check it. Reverse engineering means reading how something works to find what it hides.",
+      "tools": ["python3"],
+      "steps": [
+        { "text": "Run it once.", "cmd": "python3 vault.py" },
+        { "text": "Read the code.", "cmd": "cat vault.py" },
+        { "text": "Undo the scrambling yourself.", "cmd": "python3 -c \"print(''.join(chr(c ^ 42) for c in [PASTE THE NUMBERS]))\"" },
+        { "text": "Check it opens the vault, then type the password into the box." }
+      ],
+      "hints": ["^ is XOR. XOR with the same number twice gives back the original.", "Every number in SECRET is one letter."],
+      "targets": [],
+      "success": "Secrets inside a program are never safe from someone who can read the program.",
+      "answerSha256": "c15e3a2e05c9e3c019df550e7b1d549857b40b10780cf21dce5cf0489abef7f9"
+    },
+    {
+      "id": "checksum", "title": "Is this download real?", "category": "vuln", "level": 1,
+      "summary": "Three downloads, one official checksum. Which file is genuine?",
+      "story": "Projects publish a checksum (a fingerprint) for their downloads. If even one byte of your file differs, for example because a mirror was tampered with, the fingerprint won't match. downloads/ has three copies of the same tool.",
+      "tools": ["coreutils"],
+      "steps": [
+        { "text": "Read the official fingerprint.", "cmd": "cat OFFICIAL-SHA256.txt" },
+        { "text": "Fingerprint your downloads.", "cmd": "sha256sum downloads/*" },
+        { "text": "Type the name of the file that matches into the box." }
+      ],
+      "hints": ["Compare the long numbers; only one matches exactly.", "Type the whole file name, including .tar.gz."],
+      "targets": [],
+      "success": "Always compare checksums for installers and ISOs, including RIVEN's own.",
+      "answerSha256": "f6cb5ded8435075052a714f7cd16310a71eb4bc1b6c82287c696e2eb1dfe16a4"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+#!/bin/bash
+# RIVEN desktop channel. Never change boot order or reboot a running session.
+set -euo pipefail
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+key=/usr/share/keyrings/riven-archive-keyring.pgp
+repo=/var/local/riven-updates
+config=/etc/apt/sources.list.d/riven.sources
+if [[ -f $config ]] && ! grep -Eiq '^Enabled:[[:space:]]*no' "$config"; then
+  url=$(awk '/^URIs:/{print $2}' "$config")
+  [[ $url =~ ^https://[a-zA-Z0-9./_-]+$ && $url != *example.invalid* ]] || exit 1
+elif [[ -f $repo/dists/stable/InRelease ]]; then
+  url=file:$repo
+elif [[ -f /etc/riven/update-partuuid ]]; then
+  read -r part </etc/riven/update-partuuid
+  [[ $part =~ ^[0-9a-f-]{36}$ ]]
+  base=$(findmnt -rn -S "PARTUUID=$part" -o TARGET | head -1 || true)
+  if [[ -z $base ]]; then
+    [[ -b /dev/disk/by-partuuid/$part && -n ${INVOCATION_ID:-} ]] || exit 0
+    [[ $(readlink /proc/self/ns/mnt) != "$(readlink /proc/1/ns/mnt)" ]] || exit 1
+    base=/run/riven-auto-update/windows
+    mkdir -p "$base"
+    mount -t ntfs-3g -o ro,norecover,nodev,nosuid,noexec "/dev/disk/by-partuuid/$part" "$base" || exit 0
+    findmnt -rn -M "$base" -O ro >/dev/null
+  fi
+  [[ $base =~ ^/(media|mnt|run/media|run/riven-auto-update)/[a-zA-Z0-9_./-]+$ ]] || exit 0
+  repo=$base/RIVEN-Updates
+  [[ -f $repo/dists/stable/InRelease ]] || exit 0
+  url=file:$repo
+else
+  echo 'No signed local repository or enabled RIVEN channel.'
+  exit 0
+fi
+[[ -f $key && $(findmnt -no FSTYPE /) == btrfs && $(findmnt -no FSROOT /) == /@ ]]
+[[ $(findmnt -no FSROOT /.snapshots) == /@snapshots ]]
+[[ $(df -B1 --output=avail / | tail -1) -ge 2147483648 ]] || { echo 'Need 2 GiB free to update'; exit 1; }
+[[ -z $(dpkg --audit) ]]
+work=$(mktemp -d /var/tmp/riven-apt.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+chmod 755 "$work"
+mkdir "$work/lists" "$work/archives"
+echo "deb [arch=amd64 signed-by=$key] $url stable main" > "$work/riven.list"
+apt=(apt-get -o Dir::Etc::sourcelist="$work/riven.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$work/lists" -o Dir::Cache::archives="$work/archives" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Get::List-Cleanup=false -o Acquire::Retries=1)
+"${apt[@]}" --error-on=any update
+names=()
+for p in riven-{archive-keyring,base,control,desktop,gaming,recovery,report,security,session,shell,theme}; do
+  if [[ $(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null) == installed ]]; then names+=("$p"); fi
+done
+(( ${#names[@]} > 0 ))
+plan=(--only-upgrade --no-remove --no-install-recommends -o APT::Get::AutomaticRemove=false -o Dpkg::Options::=--force-confold install "${names[@]}")
+"${apt[@]}" -s "${plan[@]}" > "$work/plan"
+cat "$work/plan"
+grep -q '^0 upgraded, 0 newly installed, 0 to remove' "$work/plan" && exit 0
+grep -Eq '^[1-9][0-9]* upgraded, 0 newly installed, 0 to remove' "$work/plan"
+while read -r _ name _; do
+  [[ " ${names[*]} " == *" $name "* ]] || exit 1
+done < <(grep '^Inst ' "$work/plan")
+"${apt[@]}" -y --download-only "${plan[@]}"
+[[ $(df -B1 --output=avail / | tail -1) -ge 2147483648 ]]
+btrfs subvolume snapshot -r / "/.snapshots/riven-update-$(date -u +%Y%m%dT%H%M%SZ)"
+"${apt[@]}" -y "${plan[@]}"
+echo 'RIVEN desktop updated. Restart when convenient.'

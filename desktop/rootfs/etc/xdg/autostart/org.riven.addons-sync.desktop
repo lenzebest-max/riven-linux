@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RIVEN add-ons
+Comment=Re-applies your browser and terminal add-ons at login
+Exec=/usr/lib/riven/riven-addons sync
+NoDisplay=true
+X-KDE-autostart-phase=2

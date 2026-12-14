@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RIVEN Shell
+Comment=RIVEN desktop shell
+Exec=/usr/bin/riven-shell
+Icon=riven
+NoDisplay=true
+# KWin grants these restricted Wayland protocols only to the executable named in Exec.
+# Only what the shell uses: the window list (dock/taskbar) and virtual desktops. Input
+# injection and screen capture are deliberately not requested.
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management,org_kde_plasma_virtual_desktop_management

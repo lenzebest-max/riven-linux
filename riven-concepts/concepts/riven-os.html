@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RIVEN OS Preview</title>
+<link rel="icon" href="../brand/logos/riven-app-icon.svg">
+<link rel="stylesheet" href="../shared/fonts.css">
+<link rel="stylesheet" href="../shared/core.css">
+<!-- RIVEN OS Preview: base first, then one stylesheet per module (see riven-os/MODULES.md) -->
+<link rel="stylesheet" href="riven-os/base.css">
+<link rel="stylesheet" href="riven-os/desktop-lock.css">
+<link rel="stylesheet" href="riven-os/apps.css">
+<link rel="stylesheet" href="riven-os/control-store.css">
+<link rel="stylesheet" href="riven-os/panels.css">
+<link rel="stylesheet" href="riven-os/launcher-dock.css">
+</head>
+<body>
+  <!-- desktop-lock -->
+  <div id="ro-boot" hidden></div>
+  <div id="ro-login" hidden></div>
+  <div id="ro-desktop" hidden>
+    <!-- desktop-lock -->
+    <div class="ro-wall"><canvas class="ro-live"></canvas><div class="ro-ambient"></div></div>
+    <div class="ro-widgets"></div>
+    <div class="ro-icons"></div>
+    <!-- engine window layer (window look: apps) -->
+    <div id="ro-layer"></div>
+    <!-- launcher-dock -->
+    <div class="ro-panel"></div>
+    <div class="ro-pop ro-launcher" hidden></div>
+    <!-- panels -->
+    <div class="ro-pop ro-quick" hidden></div>
+    <div class="ro-pop ro-notif" hidden></div>
+    <div class="ro-pop ro-custom" hidden></div>
+    <div class="ro-pop ro-clip" hidden></div>
+    <div class="ro-snap" hidden></div>
+    <div class="ro-osd" hidden></div>
+    <div id="ro-toasts"></div>
+  </div>
+<script src="../shared/brand.js"></script>
+<script src="../shared/icons.js"></script>
+<script src="../shared/core.js"></script>
+<script src="../shared/apps-system.js"></script>
+<script src="../shared/apps-riven.js"></script>
+<!-- base must load before the modules; modules register themselves and are mounted in RO.order -->
+<script src="riven-os/base.js"></script>
+<script src="riven-os/desktop-lock.js"></script>
+<script src="riven-os/apps.js"></script>
+<script src="riven-os/control-store.js"></script>
+<script src="riven-os/panels.js"></script>
+<script src="riven-os/launcher-dock.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+#!/bin/sh
+# RIVEN: list the newest system snapshots in the boot menu (D-021). Debian 13
+# has no grub-btrfs, so RIVEN generates the entries itself. A snapshot boots
+# read-only with a RAM overlay (initramfs script riven-snapshot), so trying a
+# snapshot never changes it; the Recovery Center can then make it permanent.
+set -e
+prefix="/usr"
+exec_prefix="/usr"
+datarootdir="/usr/share"
+. "$datarootdir/grub/grub-mkconfig_lib"
+[ "$(stat -f -c %T / 2>/dev/null)" = "btrfs" ] || exit 0
+command -v snapper >/dev/null 2>&1 || exit 0
+[ -f /etc/snapper/configs/root ] || exit 0
+mountpoint -q /.snapshots || exit 0
+dev=$(findmnt -no SOURCE /.snapshots | sed 's/\[.*//')
+uuid=$(grub-probe --target=fs_uuid --device "$dev" 2>/dev/null) || exit 0
+entries=$(snapper --no-dbus --csvout -c root list --columns number,date,description 2>/dev/null \
+          | tail -n +2 | awk -F, '$1 != "0"' | sort -t, -k1,1nr | head -n 8)
+[ -n "$entries" ] || exit 0
+echo "submenu 'RIVEN snapshots' --id riven-snapshots {"
+echo "$entries" | while IFS=, read -r num date desc; do
+  snap="/.snapshots/$num/snapshot"
+  kernel=$(ls "$snap"/boot/vmlinuz-* 2>/dev/null | sort -V | tail -n 1)
+  [ -n "$kernel" ] || continue
+  ver=${kernel##*/vmlinuz-}
+  [ -f "$snap/boot/initrd.img-$ver" ] || continue
+  label=$(printf '%s' "$desc" | tr -d "'\"")
+  echo "  menuentry 'Snapshot $num - ${date%:*} - ${label:-snapshot}' --id riven-snapshot-$num {"
+  prepare_grub_to_access_device "$dev" | sed 's/^/    /'
+  # The same kernel options as the normal entries (GRUB_CMDLINE_LINUX[_DEFAULT] from
+  # /etc/default/grub, e.g. nomodeset), so a snapshot boots on the same hardware settings.
+  echo "    linux /@snapshots/$num/snapshot/boot/vmlinuz-$ver root=UUID=$uuid rootflags=subvol=@snapshots/$num/snapshot ro ${GRUB_CMDLINE_LINUX} ${GRUB_CMDLINE_LINUX_DEFAULT} riven.snapshot=1"
+  echo "    initrd /@snapshots/$num/snapshot/boot/initrd.img-$ver"
+  echo "  }"
+done
+echo "}"

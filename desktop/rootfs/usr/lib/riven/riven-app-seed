@@ -1,0 +1,180 @@
+#!/usr/bin/python3
+"""RIVEN app defaults that live in the home folder, applied once per account and seed version
+(stamp: ~/.local/state/riven/apps-v2; v2 added VLC, and every step only fills in what is missing).
+
+Most app defaults come from /etc/xdg (kwriterc, katerc, dolphinrc, gwenviewrc, spectaclerc, okularpartrc,
+kcalcrc), which KDE apps read beneath the account's own settings, so they never overwrite a choice. This
+covers what only exists per account:
+  * File Explorer (Dolphin): Quick access places (Home, Desktop, Downloads, Documents, Pictures, Music, Videos,
+    Trash, Network) in ~/.local/share/user-places.xbel; the window layout (Places left, Information pane right)
+    in ~/.local/state/dolphinstaterc; the default folder view (details, previews) in
+    ~/.local/share/dolphin/view_properties/global/.directory. Each only when the file does not exist yet.
+  * GTK 3/4 apps: the RIVEN accent and colours in ~/.config/gtk-{3,4}.0/gtk.css (only when there is none), and the
+    theme settings from /etc/gtk-{3,4}.0/settings.ini copied into the account's settings.ini (missing keys only),
+    so apps from the Store (Flatpak), which cannot see /etc, look the same.
+  * LibreWolf: ~/.librewolf/librewolf.overrides.cfg (only when there is none): fingerprinting protection instead
+    of resistFingerprinting, which caps the browser at 60 fps (D-038). Defaults only; the account can change them.
+  * VLC media player: ~/.config/vlc/vlcrc (only when there is none): no privacy question blocking the first start,
+    no online cover/track look-ups.
+  * Flatpak apps: read-only access to those two GTK folders (~/.local/share/flatpak/overrides/global; entries are
+    added, nothing the account set is removed).
+Run by riven-session-start at sign-in (in the background); safe to run any number of times.
+  riven-app-seed [--force]
+"""
+import sys; sys.dont_write_bytecode = True
+import configparser, os, shutil, time
+from pathlib import Path
+from xml.sax.saxutils import escape, quoteattr
+
+HOME = Path(os.environ.get("HOME") or Path.home())
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+STATE_HOME = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+STAMP = STATE_HOME / "riven" / "apps-v2"
+SHARE = Path(os.environ.get("RIVEN_APP_SEEDS", "/usr/share/riven/app-seeds"))
+GTK_ETC = Path(os.environ.get("RIVEN_GTK_ETC", "/etc"))
+
+# Windows' Quick access order. Labels are KDE's untranslated system-place names: Dolphin translates them.
+QUICK_ACCESS = [
+    ("XDG_DESKTOP_DIR", "Desktop", "Desktop", "user-desktop"),
+    ("XDG_DOWNLOAD_DIR", "Downloads", "Downloads", "folder-downloads"),
+    ("XDG_DOCUMENTS_DIR", "Documents", "Documents", "folder-documents"),
+    ("XDG_PICTURES_DIR", "Pictures", "Pictures", "folder-pictures"),
+    ("XDG_MUSIC_DIR", "Music", "Music", "folder-music"),
+    ("XDG_VIDEOS_DIR", "Videos", "Videos", "folder-videos"),
+]
+FLATPAK_FILESYSTEMS = ["xdg-config/gtk-3.0:ro", "xdg-config/gtk-4.0:ro"]
+
+
+def ini(path):
+    cp = configparser.RawConfigParser(strict=False, interpolation=None)
+    cp.optionxform = str
+    cp.read(path, encoding="utf-8")
+    return cp
+
+
+def write_ini(cp, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        cp.write(f, space_around_delimiters=False)
+
+
+def user_dirs():
+    """Folder paths from ~/.config/user-dirs.dirs (made by xdg-user-dirs-update), else the English defaults."""
+    found = {}
+    try:
+        for line in (CONFIG / "user-dirs.dirs").read_text(encoding="utf-8", errors="replace").splitlines():
+            key, sep, val = line.strip().partition("=")
+            if not sep or not key.startswith("XDG_"):
+                continue
+            val = val.strip().strip('"').replace("$HOME", str(HOME))
+            if val.startswith("/") and Path(val) != HOME:
+                found[key] = Path(val)
+    except OSError:
+        pass
+    return {key: found.get(key, HOME / folder) for key, folder, _, _ in QUICK_ACCESS}
+
+
+def places_xbel():
+    stamp = int(time.time())
+    marks = [(HOME.as_uri(), "Home", "user-home")]
+    dirs = user_dirs()
+    for key, _, label, icon in QUICK_ACCESS:
+        if dirs[key].is_dir():
+            marks.append((dirs[key].as_uri(), label, icon))
+    marks += [("trash:/", "Trash", "user-trash"), ("remote:/", "Network", "folder-network")]
+    meta = {"kde_places_version": "4", "withBaloo": "true"}
+    for group in ("Places", "Remote", "Devices", "RemovableDevices", "Tags", "SearchFor", "RecentlySaved"):
+        meta[f"GroupState-{group}-IsHidden"] = "false"
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', "<!DOCTYPE xbel>",
+           '<xbel xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"'
+           ' xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"'
+           ' xmlns:kdepriv="http://www.kde.org/kdepriv">',
+           " <info>", '  <metadata owner="http://www.kde.org">']
+    out += [f"   <{k}>{v}</{k}>" for k, v in meta.items()]
+    out += ["  </metadata>", " </info>"]
+    for n, (href, title, icon) in enumerate(marks):
+        out += [f" <bookmark href={quoteattr(href)}>", f"  <title>{escape(title)}</title>", "  <info>",
+                '   <metadata owner="http://freedesktop.org">', f'    <bookmark:icon name="{icon}"/>', "   </metadata>",
+                '   <metadata owner="http://www.kde.org">', f"    <ID>{stamp}/{n}</ID>", "    <isSystemItem>true</isSystemItem>",
+                "   </metadata>", "  </info>", " </bookmark>"]
+    out.append("</xbel>")
+    return "\n".join(out) + "\n"
+
+
+def explorer():
+    places = DATA / "user-places.xbel"
+    if not places.exists():
+        places.parent.mkdir(parents=True, exist_ok=True)
+        places.write_text(places_xbel(), encoding="utf-8")
+    for src, dst in (("dolphinstaterc", STATE_HOME / "dolphinstaterc"),
+                     ("dolphin-view.directory", DATA / "dolphin/view_properties/global/.directory")):
+        if not dst.exists() and (SHARE / src).exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SHARE / src, dst)
+
+
+def gtk():
+    for ver, css in (("gtk-3.0", "gtk3.css"), ("gtk-4.0", "gtk4.css")):
+        mine = CONFIG / ver / "settings.ini"
+        sysini = GTK_ETC / ver / "settings.ini"
+        if sysini.exists():
+            src, cp = ini(sysini), ini(mine)
+            changed = not mine.exists()
+            for sec in src.sections():
+                if not cp.has_section(sec):
+                    cp.add_section(sec)
+                for k, v in src.items(sec):
+                    if not cp.has_option(sec, k):
+                        cp.set(sec, k, v)
+                        changed = True
+            if changed:
+                write_ini(cp, mine)
+        dst = CONFIG / ver / "gtk.css"
+        if not dst.exists() and (SHARE / css).exists():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(SHARE / css, dst)
+
+
+def browser():
+    dst = HOME / ".librewolf" / "librewolf.overrides.cfg"
+    if not dst.exists() and (SHARE / "librewolf.overrides.cfg").exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SHARE / "librewolf.overrides.cfg", dst)
+
+
+def vlc():
+    dst = CONFIG / "vlc" / "vlcrc"
+    if not dst.exists() and (SHARE / "vlcrc").exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SHARE / "vlcrc", dst)
+
+
+def flatpak():
+    path = DATA / "flatpak/overrides/global"
+    cp = ini(path)
+    if not cp.has_section("Context"):
+        cp.add_section("Context")
+    have = [e for e in cp.get("Context", "filesystems", fallback="").split(";") if e]
+    named = {e.lstrip("!").split(":")[0] for e in have}
+    add = [e for e in FLATPAK_FILESYSTEMS if e.split(":")[0] not in named]
+    if add:
+        cp.set("Context", "filesystems", ";".join(have + add) + ";")
+        write_ini(cp, path)
+
+
+def main():
+    if STAMP.exists() and "--force" not in sys.argv:
+        return 0
+    for step in (explorer, gtk, browser, vlc, flatpak):
+        try:
+            step()
+        except (OSError, configparser.Error) as e:
+            print(f"riven-app-seed: {step.__name__}: {e}", file=sys.stderr)
+    STAMP.parent.mkdir(parents=True, exist_ok=True)
+    STAMP.touch()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gaming Center
+GenericName=Game library and game mode
+Comment=All your Steam, Epic, GOG and Lutris games in one place, with game mode, Proton and performance tools
+Exec=riven-control --page games
+Icon=input-gaming
+Categories=Game;
+Keywords=games;steam;proton;lutris;heroic;epic;gog;gamemode;mangohud;fps;controller;

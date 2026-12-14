@@ -1,0 +1,15 @@
+#!/bin/sh
+# riven-report-system — the privileged, read-only part of riven-report (D-028).
+# Started by riven-report through pkexec (polkit action org.riven.report: the administrator
+# password is asked every time). Takes no arguments, writes nothing, prints to stdout.
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+[ "$#" -eq 0 ] || { echo "riven-report-system takes no arguments" >&2; exit 2; }
+section() { title="$1"; shift; printf '\n===== %s\n$ %s\n' "$title" "$*"; timeout 60 "$@" 2>&1 || printf '(exit %s)\n' "$?"; }
+section "warnings and errors, this boot" sh -c 'journalctl -b -p warning --no-pager -o short-monotonic | tail -n 3000'
+section "errors, previous boot" sh -c 'journalctl -b -1 -p err --no-pager -o short-monotonic 2>&1 | tail -n 500'
+section "kernel messages, this boot" sh -c 'journalctl -k -b --no-pager -o short-monotonic | tail -n 1500'
+section "failed services" systemctl --failed --no-pager
+section "firewall" sh -c 'systemctl is-active riven-firewall; nft list ruleset 2>&1 | head -n 80'
+section "boot entries" sh -c '[ -d /sys/firmware/efi ] && efibootmgr || echo "BIOS boot"'
+section "boot loader menu entries" sh -c "grep -E \"^(menuentry|submenu)|^\s+menuentry\" /boot/grub/grub.cfg 2>&1 | sed \"s/ --class.*//\" | head -n 40"
+exit 0

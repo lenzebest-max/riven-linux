@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=RIVEN
+Description=RIVEN cinematic boot: the ring traces itself, the satellite settles into riven
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/riven
+ScriptFile=/usr/share/plymouth/themes/riven/riven.script

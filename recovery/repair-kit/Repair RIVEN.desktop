@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Repair RIVEN
+Comment=Frees disk space, adds your Windows folders, installs the programs in this kit and writes a report
+Icon=preferences-system
+Exec=bash -c 'kit="$(dirname "$1")"; exec konsole --hold --workdir "$kit" -e bash "$kit/repair.sh"' riven-repair %k
+Terminal=false
+StartupNotify=true

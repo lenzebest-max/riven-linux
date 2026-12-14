@@ -1,0 +1,13 @@
+[Unit]
+Description=RIVEN live session setup
+ConditionKernelCommandLine=boot=live
+Before=display-manager.service polkit.service
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/riven/riven-live-setup
+
+[Install]
+WantedBy=multi-user.target

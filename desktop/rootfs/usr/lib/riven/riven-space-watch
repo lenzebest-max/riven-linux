@@ -1,0 +1,123 @@
+#!/usr/bin/python3
+"""riven-space-watch: warns when this computer's disk is almost full (D-039).
+
+Run by riven-space-watch.timer (user session, every 10 minutes; nothing runs in between). When the system or
+home filesystem has less than 2 GB or 5 % free, it shows one notification with buttons for Disk Usage and the
+Storage page. It warns again only after 4 hours, or sooner when free space halves. The reminder state lives
+in $XDG_RUNTIME_DIR (memory), which works even when the disk is completely full.
+
+  riven-space-watch            check once (what the timer runs)
+  riven-space-watch --status   print what it sees, no notification
+"""
+import sys; sys.dont_write_bytecode = True
+import json, os, shutil, subprocess, time
+from pathlib import Path
+
+GiB = 1024 ** 3
+LOW_BYTES = 2 * GiB
+LOW_SHARE = 0.05
+REMIND_SECONDS = 4 * 3600
+
+
+def human(n):
+    n = float(n)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def usage(path):
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
+
+
+def is_low(free, total):
+    return free < LOW_BYTES or (total > 0 and free < total * LOW_SHARE)
+
+
+def lowest(paths, stat=usage):
+    """The fullest of the given filesystems that is low on space: (path, free, total) or None."""
+    worst = None
+    for p in paths:
+        try:
+            free, total = stat(p)
+        except OSError:
+            continue
+        if total and is_low(free, total) and (worst is None or free < worst[1]):
+            worst = (p, free, total)
+    return worst
+
+
+def should_warn(state, free, now):
+    """state: what was last warned about ({"time", "free"}) or {}."""
+    if not state:
+        return True
+    return now - state.get("time", 0) >= REMIND_SECONDS or free < state.get("free", 0) / 2
+
+
+def message(free, total):
+    title = "Your disk is almost full"
+    body = (f"Only {human(free)} of {human(total)} is free. When it is full, apps stop saving, Wi-Fi can't save "
+            "passwords and RIVEN slows down. Delete or move big files, such as copies of Windows folders.")
+    return title, body
+
+
+def state_file():
+    run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return Path(run) / "riven-space-watch.json"
+
+
+def read_state(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def notify(title, body):
+    """Shows the notification and waits (up to 15 minutes) for a button."""
+    if not shutil.which("notify-send"):
+        return ""
+    try:
+        r = subprocess.run(["notify-send", "-u", "critical", "-a", "Storage", "-i", "drive-harddisk",
+                            "-A", "diskusage=Open Disk Usage", "-A", "storage=Storage settings", "--wait", title, body],
+                           capture_output=True, text=True, timeout=900)
+        return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def open_tool(action):
+    home = os.environ.get("HOME") or str(Path.home())
+    cmd = {"diskusage": ["filelight", home], "storage": ["riven-control", "--page", "storage"]}.get(action)
+    if cmd and shutil.which(cmd[0]):
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def main(argv):
+    paths = ["/", os.environ.get("HOME") or str(Path.home())]
+    worst = lowest(paths)
+    if "--status" in argv:
+        for p in paths:
+            free, total = usage(p)
+            print(f"{p}: {human(free)} free of {human(total)}{'  LOW' if is_low(free, total) else ''}")
+        return 0
+    sf = state_file()
+    if worst is None:
+        sf.unlink(missing_ok=True)
+        return 0
+    _, free, total = worst
+    now = time.time()
+    if not should_warn(read_state(sf), free, now):
+        return 0
+    try:
+        sf.write_text(json.dumps({"time": now, "free": free}))
+    except OSError:
+        pass
+    open_tool(notify(*message(free, total)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

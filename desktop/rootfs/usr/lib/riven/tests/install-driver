@@ -1,0 +1,133 @@
+#!/bin/sh
+# RIVEN automated installation test, live side (kernel option riven.install=1,
+# QEMU with one blank disk). Drives the real installer with keyboard input like
+# a person: Next through the pages, password typed, Install, "Install now?".
+#
+# Test-only presets go into the RAM overlay of this live session, never into
+# the image: Calamares preselects "Erase disk" (the VM has one blank disk) and
+# fills the name fields. The real ISO preselects "Next to Windows" (alongside, D-036),
+# which a blank disk cannot offer, and never preselects erasing.
+#
+# Afterwards it prepares the installed system for the second test boot
+# (riven.test options on its kernel command line) and powers off.
+. /usr/lib/riven/tests/lib.sh
+PASSWORD=$TEST_PASSWORD
+ENCRYPT=0; grep -qw riven.install.encrypt=1 /proc/cmdline && ENCRYPT=1
+# riven.install.clean=1: a real install for someone to use (VirtualBox image): their account, automatic
+# sign-in, no test hooks and no test boot options on the installed system.
+CLEAN=0; grep -qw riven.install.clean=1 /proc/cmdline && CLEAN=1
+FULLNAME="RIVEN Tester"; LOGIN=tester
+if [ $CLEAN = 1 ]; then
+  LOGIN=$(sed -n 's/.*riven.install.user=\([a-z][a-z0-9_-]*\).*/\1/p' /proc/cmdline); LOGIN=${LOGIN:-len}
+  FULLNAME=$(printf '%s' "$LOGIN" | sed 's/^./\U&/')
+fi
+out "INSTALL driver start"
+
+# Real disks only: not zram (swap in RAM), loop, optical or removable devices.
+disk=$(lsblk -dn -o NAME,TYPE,RM,RO | awk '$2=="disk" && $3=="0" && $4=="0" && $1 !~ /^(zram|loop|sr)/ {print $1; exit}')
+[ -n "$disk" ] || { out "INSTALL_FAIL no target disk"; exit 1; }
+out "INSTALL target /dev/$disk $(lsblk -dn -o SIZE /dev/$disk) firmware=$([ -d /sys/firmware/efi ] && echo uefi || echo bios)"
+
+# The ISO preselects "Next to Windows" (alongside), which a blank disk cannot offer.
+sed -i 's/^initialPartitioningChoice: .*/initialPartitioningChoice: erase/' /etc/calamares/modules/partition.conf
+grep -q '^initialPartitioningChoice: erase$' /etc/calamares/modules/partition.conf || { out "INSTALL_FAIL could not preselect erase"; exit 1; }
+# Keep the test hooks on the test disk (the real installer removes riven-tests).
+[ $CLEAN = 1 ] || sed -i '/^ *- riven-tests$/d' /etc/calamares/modules/packages.conf
+[ $CLEAN = 1 ] && sed -i 's/^doAutologin: *false/doAutologin:     true/' /etc/calamares/modules/users.conf
+cat >> /etc/calamares/modules/users.conf <<EOF
+presets:
+    fullName:
+        value: "$FULLNAME"
+        editable: true
+    loginName:
+        value: "$LOGIN"
+        editable: true
+EOF
+
+# A slow VM can deliver a key release late, which the session would read as a
+# held key and auto-repeat: turn key repeat off for this live session only.
+asuser kwriteconfig6 --notify --file kcminputrc --group Keyboard --key KeyRepeat nothing
+asuser kwriteconfig6 --notify --file kcminputrc --group Keyboard --key RepeatDelay 5000
+app riven-install
+# Page order (settings.conf, D-036): Start, Disk, then "You" = time zone, keyboard, name/password.
+sleep 40;       shot install-1-welcome 2
+alt n; sleep 8; shot install-2-partition 3        # Alt+N
+if [ "$ENCRYPT" = 1 ]; then
+  # "Lo&ck ... with a password" (Alt+C; was "En&crypt system"), then the passphrase and its confirmation.
+  alt c; tab; typetext "$PASSWORD"; tab; typetext "$PASSWORD"
+  sleep 2; shot install-2b-encrypt 3
+fi
+alt n;         shot install-3-location 3
+alt n;         shot install-4-keyboard 3
+alt n;         shot install-5-users 2
+# Focus starts in "Your name"; the password fields follow name and sign-in name (the
+# computer-name field is hidden since D-036: users.conf hostname location None).
+keys tab tab
+typetext "$PASSWORD"; tab; typetext "$PASSWORD"
+# The page checks the password (pwquality, cracklib) before Next is enabled; on a slow VM
+# a Next pressed too early is lost and every later key lands one page off (BIOS run,
+# 2026-11-08). Wait generously.
+sleep 8;        shot install-6-users-filled 2
+alt n; sleep 8; shot install-7-summary 3
+alt i; sleep 6; shot install-8-confirm 2           # Alt+I: Install
+enter                                              # "Install now?" dialog: focus is on Install Now
+out "INSTALL started"
+
+# Wait for the install: the target is mounted at /tmp/calamares-root-* while it runs.
+seen=0; t=0
+log() { find / -xdev -path '*alamares*' -name session.log 2>/dev/null | head -n 1; }
+while [ $t -lt 2400 ]; do
+  # Nothing mounted after 5 minutes: the pages did not get through (e.g. Next stayed disabled).
+  [ $seen = 0 ] && [ $t -ge 300 ] && break
+  if findmnt -rn -o TARGET | grep -q '^/tmp/calamares-root-'; then
+    [ $seen = 0 ] && out "INSTALL copying files"; seen=1
+  elif [ $seen = 1 ]; then
+    break
+  fi
+  l=$(log); if [ -n "$l" ] && grep -q -E 'Installation Failed|Installation failed' "$l"; then break; fi
+  [ $((t % 120)) = 0 ] && [ $t -gt 0 ] && shot "install-9-progress-${t}s" 1
+  # Still nothing written after 2 minutes: the Install/confirm keys probably landed on the
+  # wrong page. Try once more from the summary page (harmless once installing).
+  if [ $seen = 0 ] && [ $t = 120 ]; then out "INSTALL retrying Install"; alt i; sleep 6; shot install-8b-confirm-retry 2; enter; fi
+  sleep 5; t=$((t + 5))
+done
+sleep 5; shot install-10-finished 2
+l=$(log)
+if [ -n "$l" ]; then
+  grep -E 'ERROR|WARNING|Installation [Ff]ailed|failed' "$l" | tail -n 25 | while IFS= read -r x; do out "CALAMARES $x"; done
+fi
+if [ $seen = 0 ] || { [ -n "$l" ] && grep -q -E 'Installation [Ff]ailed' "$l"; }; then
+  out "INSTALL_FAIL (target mounted: $seen; t=${t}s)"
+  exit 1
+fi
+
+# Inspect the result and prepare its first test boot.
+root=$(lsblk -ln -o NAME,FSTYPE "/dev/$disk" | awk '$2=="btrfs" {print "/dev/"$1; exit}')
+[ -n "$root" ] || { out "INSTALL_FAIL no btrfs root on /dev/$disk"; lsblk -f "/dev/$disk" | while read -r x; do out "LSBLK $x"; done; exit 1; }
+lsblk -f "/dev/$disk" | while IFS= read -r x; do out "LSBLK $x"; done
+m=/run/riven-install-check; mkdir -p $m
+mount -o subvolid=5 "$root" $m
+out "SUBVOLUMES $(btrfs subvolume list $m | awk '{print $NF}' | tr '\n' ' ')"
+umount $m
+mount -o subvol=@ "$root" $m
+mount -o subvol=@snapshots "$root" $m/.snapshots
+for d in dev proc sys run; do mount --rbind /$d $m/$d; mount --make-rslave $m/$d; done
+[ -d /sys/firmware/efi ] && { esp=$(lsblk -ln -o NAME,PARTTYPE "/dev/$disk" | awk 'tolower($2) ~ /c12a7328/ {print "/dev/"$1; exit}'); [ -n "$esp" ] && mount "$esp" $m/boot/efi; }
+out "FSTAB $(grep -v '^#' $m/etc/fstab | awk 'NF' | awk '{print $2"="$4}' | tr '\n' ' ')"
+out "INSTALLED users=$(awk -F: '$3>=1000 && $3<60000 {print $1}' $m/etc/passwd | tr '\n' ',') live-user=$(grep -c '^riven:' $m/etc/passwd) live-sudo=$(ls $m/etc/sudoers.d/90-riven-live 2>/dev/null | wc -l) calamares=$(chroot $m dpkg-query -W -f='${Status}' calamares 2>/dev/null | grep -c installed) live-boot=$(chroot $m dpkg-query -W -f='${Status}' live-boot 2>/dev/null | grep -c installed)"
+out "GRUB pkg=$(chroot $m dpkg-query -W -f='${Package}=${db:Status-Abbrev} ' grub-efi-amd64 grub-pc 2>/dev/null) snapshots-entries=$(grep -c 'riven-snapshot-' $m/boot/grub/grub.cfg) theme=$(grep -c 'themes/riven' $m/boot/grub/grub.cfg)"
+out "SNAPPER $(chroot $m snapper --no-dbus -c root list --columns number,description 2>&1 | tail -n +3 | tr '\n' ';')"
+# Test boot options for the installed system (test disk only, not for a clean install).
+if [ $CLEAN = 0 ]; then
+mkdir -p $m/etc/default/grub.d
+echo 'GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT riven.test=desktop riven.test.timeout=420 riven.test.installed=1 console=ttyS0,115200 console=tty0"' > $m/etc/default/grub.d/zz-riven-test.cfg
+chroot $m update-grub >/dev/null 2>&1 && out "GRUB test options added" || out "GRUB update-grub FAILED"
+else
+  # VirtualBox: its guest drivers make the screen resize with the window and the mouse seamless (Debian vbox guest, if present)
+  out "CLEAN install for $LOGIN (automatic sign-in: $(grep -c "^autologin.*$LOGIN" $m/etc/group 2>/dev/null))"
+fi
+sync
+umount -R $m 2>/dev/null || umount -lR $m
+out "INSTALL_OK"
+sleep 2
+systemctl poweroff

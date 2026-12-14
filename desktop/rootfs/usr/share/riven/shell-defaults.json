@@ -1,0 +1,8 @@
+{
+  "accent": "#713BDE",
+  "wallpaper": "living:riven",
+  "pinned": ["org.kde.dolphin.desktop", "librewolf.desktop", "org.kde.konsole.desktop",
+             "org.kde.kwrite.desktop", "org.riven.music.desktop", "org.riven.store.desktop", "org.riven.control.desktop"],
+  "pointerSpeed": 0.0,
+  "pointerProfile": 1
+}

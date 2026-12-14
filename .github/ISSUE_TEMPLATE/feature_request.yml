@@ -1,0 +1,67 @@
+name: Feature request
+description: Suggest something RIVEN should do, or do differently.
+title: "[Idea] "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome. Please start with the **problem** you ran into rather than the solution: there is often more than one way to solve it, and the problem is what we need to understand.
+
+        It may already be planned or built: `docs/RIVEN_FEATURES.md` lists features with honest statuses, and `ROADMAP.md` lists what comes next.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: What were you trying to do, and what got in the way?
+      placeholder: e.g. "When I switch from Windows, I can't find where my game saves went."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like RIVEN to do?
+      description: Describe how it could work from your point of view. Sketches and screenshots are welcome.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer
+        - Boot & Hardware
+        - Desktop & Apps
+        - Network & Wi-Fi
+        - Graphics & Gaming
+        - Performance
+        - Privacy & Security
+        - Moving from Windows (RIVEN Move)
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Other ways to solve it, workarounds you use today, or how other systems handle it.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Who would this help (everyday users, gamers, developers, people new to Linux…)? Links to similar features elsewhere?
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I looked for an existing issue or feature-list entry about this.
+          required: true
+        - label: This idea doesn't involve telemetry, ads or forced accounts (RIVEN's principles rule those out, see `PRIVACY_CHARTER.md`), or I explain why it stays within them.
+          required: true

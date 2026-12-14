@@ -1,0 +1,369 @@
+# RIVEN desktop image — Debian 13 packages (D-015).
+# One package per line; '#' starts a comment. Read by build/stages/50-rootfs-desktop.sh.
+# The exact resolved package set of each build is written to
+# $RIVEN_OUT/riven-desktop.packages (name, version, architecture).
+
+# --- Base system --------------------------------------------------------------
+systemd
+systemd-sysv
+systemd-timesyncd
+systemd-resolved
+dbus-user-session
+libpam-systemd
+udev
+kmod
+sudo
+# Console (TTY/serial) logins: no longer pulled in automatically in Debian 13.
+login
+locales
+tzdata
+console-setup
+keyboard-configuration
+bash-completion
+less
+nano
+curl
+ca-certificates
+gnupg
+file
+pciutils
+usbutils
+lshw
+dmidecode
+lm-sensors
+procps
+psmisc
+htop
+rsync
+xz-utils
+zstd
+unzip
+p7zip-full
+man-db
+
+# --- Live boot and initramfs (kernel: RIVEN desktop kernel, installed separately) ----
+initramfs-tools
+live-boot
+live-boot-initramfs-tools
+systemd-zram-generator
+
+# --- Firmware and microcode (real hardware) ---------------------------------------------
+firmware-linux-free
+firmware-misc-nonfree
+firmware-amd-graphics
+firmware-intel-graphics
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-mediatek
+firmware-brcm80211
+firmware-sof-signed
+amd64-microcode
+intel-microcode
+
+# --- Filesystems and storage --------------------------------------------------------------
+btrfs-progs
+dosfstools
+exfatprogs
+ntfs-3g
+e2fsprogs
+cryptsetup
+udisks2
+gdisk
+parted
+
+# --- Graphics -----------------------------------------------------------------------------
+libgl1-mesa-dri
+libegl-mesa0
+mesa-vulkan-drivers
+mesa-va-drivers
+vulkan-tools
+mesa-utils
+xwayland
+
+# --- Boot splash and login (RIVEN themes in themes/plymouth, themes/sddm) ----------------------
+plymouth
+plymouth-label
+
+# --- Installer and recovery (D-020, D-021) ----------------------------------------------------
+# Calamares engine (RIVEN config/branding in desktop/rootfs/etc/calamares); GRUB for both
+# firmware types (the matching grub-efi-amd64 / grub-pc package is installed by the
+# installer from copies carried in the image); os-prober finds Windows and other systems.
+calamares
+squashfs-tools		# unsquashfs: the installer unpacks the system image with it
+cryptsetup-initramfs	# encrypted installs: unlock the root filesystem at boot
+cracklib-runtime	# password-strength dictionary for the installer and passwd (libpwquality)
+grub2-common
+ucf
+grub-efi-amd64-bin
+grub-pc-bin
+efibootmgr
+os-prober
+mtools
+snapper
+sddm
+
+# --- Compositor and desktop plumbing (D-016) ----------------------------------------------------
+kwin-wayland
+kwin-addons
+# Effects QML (Overview, window heap), data files and the Breeze decoration:
+# Debian only recommends these, and RIVEN builds without recommends.
+kwin-common
+kwin-data
+kwin-style-breeze
+# KWin Overview (Meta+W, workspace grid) needs the milou search QML module.
+milou
+libkscreenlocker6
+kde-config-screenlocker
+xdg-desktop-portal-kde
+xdg-desktop-portal
+xdg-user-dirs
+polkit-kde-agent-1
+plasma-integration
+breeze
+breeze-icon-theme
+papirus-icon-theme
+breeze-gtk-theme	# GTK 3/4 apps in the Breeze look (RIVEN colours via ~/.config/gtk-*/gtk.css, riven-app-seed)
+kde-cli-tools
+kdialog
+libkf6config-bin
+libkscreen-bin
+kscreen
+qdbus-qt6
+
+# --- Qt runtime for the RIVEN shell and apps (D-017) ------------------------------------------
+qt6-wayland
+qt6-qpa-plugins
+qt6-svg-plugins
+layer-shell-qt
+libkwaylandclient6
+qml6-module-qtquick
+qml6-module-qtquick-controls
+qml6-module-qtquick-templates
+qml6-module-qtquick-layouts
+qml6-module-qtquick-window
+qml6-module-qtquick-effects
+qml6-module-qtquick-shapes
+qml6-module-qtquick-particles
+qml6-module-qtqml-workerscript
+qml6-module-qtcore
+qml6-module-qt5compat-graphicaleffects
+qml6-module-qtquick-dialogs
+
+
+# --- Audio ----------------------------------------------------------------------------------------
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+pulseaudio-utils
+alsa-utils
+rtkit
+
+# --- Network and Bluetooth ---------------------------------------------------------------------------
+network-manager
+wpasupplicant
+wireless-regdb
+iw
+rfkill
+bluez
+nftables
+openssh-client
+
+# --- Power and hardware ------------------------------------------------------------------------------------
+upower
+power-profiles-daemon
+brightnessctl
+fwupd
+
+# --- VM guest support (QEMU / VirtualBox test targets) -------------------------------------------------------
+qemu-guest-agent
+spice-vdagent
+
+# --- Fonts (DESIGN_SYSTEM.md §4; Space Grotesk ships in-tree under assets/fonts) ------------------
+fonts-inter
+fonts-jetbrains-mono
+fonts-noto-core
+fonts-noto-color-emoji
+
+# --- Applications integrated with RIVEN theming (Phase 3 replaces some with RIVEN apps) ----------------
+konsole
+dolphin
+kio-extras
+ffmpegthumbs
+kwrite
+# Code Editor (RIVEN wrapper org.riven.code)
+kate
+kcalc
+ark
+gwenview
+kde-spectacle
+# VLC media player: the default player for video and music (etc/xdg/mimeapps.list), under its own name and
+# traffic-cone icon (no RIVEN wrapper). vlc depends on vlc-bin, vlc-plugin-base (incl. the D-Bus/MPRIS control
+# module, so media keys and the shell's media controls work), vlc-plugin-qt and vlc-plugin-video-output;
+# vlc-l10n adds its translations (a Recommends, and the image installs without recommends).
+vlc
+vlc-l10n
+# Haruna stays as a second player, under its own name (it was the "Media Player" wrapper until 2026-12-12).
+haruna
+# Snipping Tool (RIVEN wrapper org.riven.snipping): Flameshot, started through /usr/lib/riven/riven-snip
+# (Print, Shift+Print, Win+Shift+S). It captures through xdg-desktop-portal-kde (above); its grim and
+# wlroots-portal Recommends are for other compositors. wl-clipboard (below) copies the snip.
+# kde-spectacle stays for Win+Shift+R screen recording and as a fallback capture tool.
+flameshot
+# the browser is LibreWolf, from its maker's signed repository (build/stages/55-image-desktop.sh)
+git
+# Bibata pointer theme (RIVEN default: Bibata-Modern-Ice): rounded, high-contrast, readable on 1440p.
+bibata-cursor-theme
+# preload learns which programs start most often and reads them ahead into free RAM, so the second
+# and later launches of KDE apps are not waiting on a cold disk (or a live USB).
+preload
+
+# --- What Windows has built in (2026-12-07, owner: "do everything Windows can") ---------------------------
+# Printing and scanning (Windows: Printers & scanners) - most printers work driverless over IPP
+cups
+cups-filters
+ipp-usb
+system-config-printer
+printer-driver-gutenprint
+sane-utils
+skanpage
+# Driverless network/USB scanners (eSCL, WSD) and the common printer families that still need a driver:
+# Epson inkjets (escpr), Brother lasers (brlaser), HP (hplip). About 27 MB together.
+sane-airscan
+printer-driver-escpr
+printer-driver-brlaser
+hplip
+# PDF reader (Windows opens PDFs in Edge), Paint, Camera, Character Map, colour picker (PowerToys)
+okular
+kolourpaint
+kamoso
+kcharselect
+kcolorchooser
+# Weather (Windows: MSN Weather): KDE Weather, place search with suggestions; its first place also drives
+# the desktop weather (rain/snow/fog over the wallpaper, rain on the dock). Replaces RIVEN's own riven-weather.
+kweather
+# Phone Link (KDE Connect: notifications, texts, files, clipboard with an Android phone or iPhone app)
+kdeconnect
+# Remote Desktop: connect to another PC (krdc) and share this one (krfb)
+krdc
+krfb
+# Disk Management and "what fills my disk" (Storage)
+partitionmanager
+filelight
+# Classic games (RIVEN wrappers, Gaming Center "Classic games"): Solitaire, Minesweeper, Mahjong, Sudoku,
+# Reversi, Breakout, Blocks, Snake, Chess (+ GNU Chess as the computer opponent), Four in a Row
+kpat
+kmines
+kmahjongg
+ksudoku
+kreversi
+kbreakout
+kblocks
+ksnakeduel
+knights
+gnuchess
+kfourinline
+
+# --- Gaming (RIVEN Gaming Center) -------------------------------------------------------------------
+# Always installed: performance mode, the in-game overlay, controller rules and the 32-bit
+# Mesa/Vulkan drivers that Steam's Proton and Wine games need. Steam itself (proprietary),
+# Lutris, Wine and GE-Proton are installed from the Gaming Center when the user asks.
+# NVIDIA's own 32-bit libraries (nvidia-driver-libs:i386, same version as the 64-bit driver) come
+# from NVIDIA's repository in build/stages/55-image-desktop.sh §2a.
+gamemode
+mangohud
+goverlay
+steam-devices
+libgl1-mesa-dri:i386
+libglx-mesa0:i386
+mesa-vulkan-drivers:i386
+libvulkan1:i386
+# 32-bit halves of the overlay and GameMode, for 32-bit games (many DirectX 9 games under Proton)
+mangohud:i386
+libgamemode0:i386
+libgamemodeauto0:i386
+
+# --- Security toolkit, preinstalled (RIVEN Security Center → Security toolkit) ------------------------
+# The most-used tools ship in the image; the Security toolkit page installs the remaining groups.
+# Use only on systems you own or are allowed to test.
+nmap
+ncat
+john
+hashcat
+hydra
+aircrack-ng
+sqlmap
+nikto
+gobuster
+ffuf
+whatweb
+tcpdump
+tshark
+wireshark
+netdiscover
+arp-scan
+binwalk
+libimage-exiftool-perl
+sleuthkit
+foremost
+crunch
+cewl
+hashid
+proxychains4
+socat
+lynis
+
+# --- RIVEN 1.0 features ------------------------------------------------------------------------
+# riven.local for RIVEN Move (mDNS; the firewall already lets mDNS in), clipboard history (Super+V),
+# encrypted Vault, System Doctor (disk health), Driver Manager (firmware lookup), App Store (Flathub),
+# (Screenshots: flameshot + kde-spectacle, above.)
+avahi-daemon
+libnss-mdns
+wl-clipboard
+gocryptfs
+smartmontools
+isenkram-cli
+flatpak
+network-manager-openvpn
+# audio bars in the dock's now-playing pill (cava reads PipeWire/Pulse output levels)
+cava
+# RIVEN terminal: welcome splash (fastfetch), system monitor (btop) and the tiled Neon Terminal
+# (riven-rice runs in tmux); all in Debian 13 main (fastfetch 2.40.4, btop 1.3.2, tmux 3.5a)
+fastfetch
+btop
+tmux
+# hardware video decoding on Intel (Broadwell and newer: iHD; older: i965), next to mesa-va-drivers
+# (AMD) above and NVIDIA's, installed in build/stages/55-image-desktop.sh; vainfo shows what works
+intel-media-va-driver
+i965-va-driver
+vainfo
+
+# --- Windows programs and Tor Browser (2026-12-08, owner: "everything I can do on Windows") ----------------
+# Wine: double-clicking an .exe/.msi runs it at once (usr/lib/riven/riven-run-windows). 64- and 32-bit Wine
+# (most installers are 32-bit) cost about 1.5 GB installed. Without recommends, the 32-bit X11, OpenGL, TLS
+# and printing libraries Wine loads at run time are listed here. Remove this block to go back to installing
+# Wine on first use (the Gaming Center's helper still does that).
+wine
+wine64
+wine32:i386
+fonts-wine
+fonts-liberation
+winetricks		# contrib
+cabextract		# winetricks unpacks Microsoft's redistributables with it
+libgnutls30t64:i386
+libgl1:i386
+libegl1:i386
+libxcursor1:i386
+libxrandr2:i386
+libxi6:i386
+libxinerama1:i386
+libxcomposite1:i386
+libxrender1:i386
+libxxf86vm1:i386
+libxfixes3:i386
+libcups2t64:i386
+# Tor Browser (contrib): the official, unmodified browser. The launcher downloads it from the Tor Project
+# and checks its signature on first start (about 28 MB here; the browser itself goes to the user's home).
+# Recommends are off, so the system Tor service is not installed; the Privacy Center adds it on request.
+torbrowser-launcher

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Save report to USB stick
+Comment=Saves a problem report onto this RIVEN USB stick (folder riven-reports)
+Exec=riven-save-report
+Icon=document-save
+Categories=System;
+Keywords=report;problem;help;log;

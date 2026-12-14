@@ -1,0 +1,189 @@
+name: Bug report
+description: Something in RIVEN doesn't work, breaks, or behaves differently from what the docs say.
+title: "[Bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time to report this. Problems are exactly what we're looking for, so please don't hold back.
+
+        **Before you start**
+        - Check `beta/KNOWN-ISSUES.md` in this repository. If your problem is listed there, only report it when you have something new (different hardware, a workaround, a saved report).
+        - **Security problems never go in a public issue.** See `SECURITY.md` for how to report them privately.
+        - Everything you type here is public. Leave out passwords, Wi-Fi network names, email addresses, real names and anything else personal.
+
+  - type: dropdown
+    id: version
+    attributes:
+      label: RIVEN version
+      description: Shown in Control Center → System, or run `cat /etc/os-release` in a terminal.
+      options:
+        - 1.0.0-public-beta1 (Leviathan)
+        - Other / development build (say which in the description)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How are you running RIVEN?
+      options:
+        - Live USB stick (nothing installed)
+        - Installed next to Windows
+        - Installed on a whole or spare disk
+        - Virtual machine (say which one in the description)
+    validations:
+      required: true
+
+  - type: input
+    id: cpu
+    attributes:
+      label: Processor (CPU)
+      placeholder: e.g. AMD Ryzen 5 7500X3D, Intel Core i5-1235U
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics (GPU)
+      description: All of them if the PC has more than one (for example a graphics card and graphics in the CPU).
+      placeholder: e.g. NVIDIA RTX 3060 + AMD Radeon (in the CPU)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ram
+    attributes:
+      label: Memory (RAM)
+      options:
+        - 4 GB or less
+        - 8 GB
+        - 16 GB
+        - 32 GB or more
+        - Don't know
+    validations:
+      required: true
+
+  - type: input
+    id: wifi
+    attributes:
+      label: Wi-Fi card (if you have one)
+      description: "In Windows: Device Manager → Network adapters. In RIVEN: the saved report lists it."
+      placeholder: e.g. Realtek RTL8851BE, Intel AX211, TP-Link USB adapter (RTL8821AU)
+
+  - type: input
+    id: model
+    attributes:
+      label: Computer make and model (optional)
+      placeholder: e.g. Lenovo ThinkPad T14 Gen 3, self-built with an ASRock B650 board
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installer
+        - Boot & Hardware
+        - Desktop & Apps
+        - Network & Wi-Fi
+        - Graphics & Gaming
+        - Performance
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: Your best guess is fine. We may change it while looking into the report.
+      options:
+        - Critical (data lost, Windows no longer starts, or RIVEN won't start at all)
+        - High (a main feature doesn't work and there's no way around it)
+        - Medium (something doesn't work, but there's a way around it)
+        - Low (minor problem, easy to live with)
+        - Cosmetic (looks wrong, works fine)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A short summary of the problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, step by step, so someone else can make it happen again.
+      placeholder: |
+        1. Started RIVEN from the USB stick
+        2. Opened Quick Settings (Win+A)
+        3. Clicked my Wi-Fi network and typed the password
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any message exactly as shown. A photo or screenshot is welcome (drag it into this box).
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Often
+        - Sometimes
+        - Only once so far
+    validations:
+      required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        **Reports and logs**
+
+        - **Live USB stick:** RIVEN saves a problem report onto the stick by itself (about 2 minutes after the desktop appears, and when the installer closes). To save one right after something went wrong, open the launcher, type **report** and open **Save report to USB stick** (or run `riven-save-report` in a terminal). Back in Windows, the stick's `riven-reports` folder holds the files; zip the folder and drag the zip into the box below. Step 6 of `beta/BETA-TESTER-GUIDE.md` explains each file.
+        - **Installed RIVEN:** open the launcher, type **diagnostic** and open **Diagnostic Report** (`riven-report`).
+
+        The full system report has names, addresses and serial numbers removed, but the quick-facts file (`quick-….txt`) and the screenshot can show your Wi-Fi network's name or whatever was on screen. **Look before you attach.**
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or terminal output
+      description: >-
+        Paste the relevant lines only. **Before posting, remove passwords, Wi-Fi network names,
+        email addresses, user and computer names, serial numbers and any other personal data.**
+        This box is shown as code, so attach zips and pictures to the "What happened instead?" box.
+      render: shell
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I checked `beta/KNOWN-ISSUES.md` and this problem isn't listed there (or my report adds something new).
+          required: true
+        - label: I removed passwords, Wi-Fi names, email addresses and other personal data from everything I typed, pasted or attached.
+          required: true
+        - label: This is not a security vulnerability (those are reported privately, see `SECURITY.md`).
+          required: true

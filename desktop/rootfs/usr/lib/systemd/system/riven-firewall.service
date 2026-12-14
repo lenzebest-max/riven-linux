@@ -1,0 +1,17 @@
+[Unit]
+Description=RIVEN firewall (incoming connections blocked)
+Documentation=file:/usr/share/riven/firewall/riven.nft
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+After=local-fs.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'if [ -f /etc/riven/firewall.nft ]; then /usr/sbin/nft -f /etc/riven/firewall.nft && exit 0; fi; exec /usr/sbin/nft -f /usr/share/riven/firewall/riven.nft'
+ExecStop=/usr/sbin/nft delete table inet riven
+
+[Install]
+WantedBy=sysinit.target

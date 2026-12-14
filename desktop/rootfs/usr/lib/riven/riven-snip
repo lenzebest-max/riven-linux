@@ -1,0 +1,66 @@
+#!/bin/bash
+# RIVEN Snipping Tool: a screenshot with Flameshot, saved to Pictures/Screenshots and copied to the
+# clipboard, as on Windows 11. Started by RIVEN Shell (Print and Win+Shift+S: an area with Flameshot's
+# drawing tools; Shift+Print and Win+Print: the whole screen) and by the Snipping Tool app.
+#   riven-snip [region|full]
+#
+# Why Flameshot is not started directly (Flameshot 12.1.0, Debian 12.1.0+ds-2):
+#  * On Wayland it only captures when it recognises the desktop: XDG_CURRENT_DESKTOP must contain
+#    "kde-plasma", "GNOME" or "sway", or KDE_FULL_SESSION must be set (src/utils/desktopinfo.cpp).
+#    RIVEN's session is "RIVEN:KDE", so it would stop with "Unable to detect desktop environment".
+#    With KDE_FULL_SESSION it asks the xdg-desktop-portal Screenshot portal (interactive=false,
+#    src/utils/screengrabber.cpp); xdg-desktop-portal-kde takes the shot through KWin's ScreenShot2
+#    interface without a dialog (its Screenshot portal has no "version" 2, so xdg-desktop-portal 1.20
+#    skips the permission question). Set only here, not for the whole session (xdg-open and other
+#    programs would start treating the session as Plasma).
+#  * Debian builds Flameshot without its Wayland clipboard support (USE_WAYLAND_CLIPBOARD off), and its
+#    copy goes through a separate background Flameshot process, which is unreliable on KWin
+#    (flameshot issue 2848). So Flameshot hands the picture over (--raw) and wl-copy copies it.
+set -u
+mode="${1:-region}"
+command -v flameshot >/dev/null || { echo "riven-snip: flameshot is not installed" >&2; exit 1; }
+export KDE_FULL_SESSION=true
+
+pics="$(xdg-user-dir PICTURES 2>/dev/null)"
+[ -n "$pics" ] && [ "$pics" != "$HOME" ] || pics="$HOME/Pictures"
+dir="$pics/Screenshots"
+mkdir -p "$dir" || exit 1
+tmp="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/riven-snip.XXXXXX")" || exit 1
+trap 'rm -f "$tmp"' EXIT
+
+case "$mode" in
+  # A full-screen capture needs no person: if the screenshot portal doesn't answer, give up after
+  # 20 s instead of hanging (a missing portal backend once made Flameshot wait forever).
+  full) timeout 20 flameshot full --raw >"$tmp" ;;
+  # The area tool needs a real window. Flameshot 12.1 (Qt 5) drew the screen at the wrong scale under
+  # native Wayland and hung under XWayland, so RIVEN uses Debian's official trixie-backports Flameshot 13
+  # (Qt 6, native Wayland) — see docs/maintenance/RIVEN_MAINTENANCE_LOG.md.
+  *)    flameshot gui --raw >"$tmp" ;;   # Enter, Ctrl+C or Ctrl+S finishes; Esc cancels
+esac
+
+# Esc leaves no PNG: nothing to keep, nothing to say. A full-screen capture without a PNG failed: say so.
+if [ "$(head -c 8 "$tmp" | od -An -tx1 | tr -d ' \n')" != "89504e470d0a1a0a" ]; then
+  if [ "$mode" = full ]; then
+    command -v notify-send >/dev/null && notify-send -a "Snipping Tool" -i dialog-error \
+      -h string:desktop-entry:org.riven.snipping "Screenshot failed" \
+      "The screen couldn't be captured. Try again, or use Spectacle." 2>/dev/null
+    exit 1
+  fi
+  exit 0
+fi
+
+stamp="$(date '+%Y-%m-%d %H%M%S')"
+file="$dir/Screenshot $stamp.png"
+n=2
+while [ -e "$file" ]; do file="$dir/Screenshot $stamp ($n).png"; n=$((n + 1)); done
+mv -f "$tmp" "$file" || exit 1
+trap - EXIT
+
+copied=0
+command -v wl-copy >/dev/null && wl-copy --type image/png <"$file" && copied=1
+if command -v notify-send >/dev/null; then
+  if [ "$copied" = 1 ]; then title="Screenshot copied"; body="Paste it with Ctrl+V. Also saved to Pictures › Screenshots."
+  else title="Screenshot saved"; body="Saved to Pictures › Screenshots."; fi
+  notify-send -a "Snipping Tool" -i "$file" -h string:desktop-entry:org.riven.snipping "$title" "$body" 2>/dev/null
+fi
+exit 0

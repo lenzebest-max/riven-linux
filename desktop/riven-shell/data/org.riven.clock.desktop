@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Clock
+GenericName=Alarms, timer and world clocks
+Comment=World clocks with day and night, alarms that ring even when Clock is closed, timer and stopwatch
+Exec=riven-clock
+Icon=clock
+Categories=Utility;Clock;
+Keywords=alarm;timer;stopwatch;world;time;zone;wake;

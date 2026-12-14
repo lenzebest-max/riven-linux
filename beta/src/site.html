@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing on this page loads from another server: no trackers, no analytics, no cookies, no web fonts from a CDN. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{REPORT_HASH}}'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>RIVEN Linux · Public beta</title>
+<meta name="description" content="RIVEN is a free Linux desktop that looks premium, keeps your data yours and makes leaving Windows easy. Public beta, built on Debian 13.">
+<meta name="theme-color" content="#09090F">
+<link rel="icon" href="{{FAVICON}}">
+<!-- Generated from beta/src/site.html by beta/src/build.mjs. Edit the source, then run: node beta/src/build.mjs -->
+<style>
+{{FONTS_CSS}}
+:root{
+  --obsidian:#09090F;--graphite:#171722;--raised:#1F1F2C;--raised2:#282838;--line:#2E2D40;
+  --muted:#8C89A0;--body:#B4B1C4;--silver:#E8E5F0;--violet:#713BDE;--violet-h:#7F4BEA;--lav:#A879FF;
+  --ok:#4FD1A1;--warn:#E6C26A;
+  --display:"Space Grotesk","Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,Menlo,monospace;
+  --max:1280px;--pad:clamp(20px,5vw,48px);--cut:14px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{margin:0;background:var(--obsidian);color:var(--body);font:400 17px/1.6 var(--sans);font-feature-settings:"cv11","ss01";-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:var(--lav);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--silver)}
+:focus-visible{outline:2px solid var(--lav);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);color:var(--silver);line-height:1.12;margin:0;font-weight:700;letter-spacing:-.01em;text-wrap:balance}
+@media (min-width:2200px){:root{--max:1480px}body{font-size:18px}}
+p{margin:0 0 1em}
+strong{color:var(--silver);font-weight:600}
+code,kbd{font-family:var(--mono);font-size:.86em}
+kbd{display:inline-block;padding:1px 7px;border:1px solid var(--line);border-bottom-width:2px;background:var(--raised);color:var(--silver);white-space:nowrap}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 var(--pad)}
+.skip{position:absolute;left:-9999px}.skip:focus{left:16px;top:16px;z-index:9;background:var(--violet);color:#fff;padding:8px 14px}
+.eyebrow{font:500 12px/1.2 var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--lav);display:flex;align-items:center;gap:12px;margin:0 0 20px}
+.eyebrow::before{content:"";width:28px;height:1px;background:var(--lav)}
+.lede{font-size:clamp(18px,1.6vw,21px);color:var(--body);max-width:62ch}
+.cut{clip-path:polygon(0 0,calc(100% - var(--cut)) 0,100% var(--cut),100% 100%,0 100%)}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:50px;padding:0 24px;font:600 16px/1 var(--sans);text-decoration:none;border:1px solid transparent;transition:background .09s,border-color .09s,color .09s,transform .09s;white-space:nowrap}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--violet);color:#fff;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%)}
+.btn-primary:hover{background:var(--violet-h);color:#fff}
+.btn-ghost{border-color:var(--line);color:var(--silver);background:rgba(23,23,34,.6)}
+.btn-ghost:hover{border-color:var(--lav);color:var(--silver)}
+.btn svg{width:18px;height:18px;flex:none}
+
+/* nav */
+.nav{position:sticky;top:0;z-index:5;background:rgba(9,9,15,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(46,45,64,.7)}
+.nav .wrap{display:flex;align-items:center;gap:28px;height:64px}
+.brand{display:flex;align-items:center;gap:12px;color:var(--silver);text-decoration:none;margin-right:auto}
+.brand .mark{width:30px;height:30px}
+.brand .wordmark{height:13px;width:auto}
+.brand .tag{font:500 10px/1 var(--mono);letter-spacing:.18em;color:var(--lav);border:1px solid var(--line);padding:4px 6px}
+.nav-links{display:flex;gap:24px}
+.nav-links a{color:var(--body);text-decoration:none;font-size:15px}
+.nav-links a:hover{color:var(--silver)}
+.nav .btn{min-height:40px;padding:0 16px;font-size:14px}
+@media (max-width:980px){.nav-links{display:none}}
+@media (max-width:420px){.brand .tag{display:none}}
+
+/* hero */
+.hero{position:relative;overflow:hidden;border-bottom:1px solid var(--line)}
+.hero-bg{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.hero .wrap{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(32px,5vw,80px);align-items:center;padding-top:clamp(56px,9vw,128px);padding-bottom:clamp(56px,9vw,120px)}
+.hero h1{font-size:clamp(44px,7vw,92px);letter-spacing:-.025em;line-height:1.02;margin-bottom:24px}
+.hero h1 span{color:var(--lav)}
+.hero .lede{margin-bottom:36px}
+.ctas{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:28px}
+.fineprint{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--muted);list-style:none;margin:0;padding:0}
+.fineprint li{display:flex;align-items:center;gap:8px}
+.fineprint li::before{content:"";width:6px;height:6px;background:var(--lav)}
+.panel{position:relative;background:linear-gradient(180deg,rgba(31,31,44,.82),rgba(23,23,34,.9));border:1px solid var(--line);padding:clamp(24px,3vw,40px)}
+.panel::after{content:"";position:absolute;top:-1px;right:-1px;width:22px;height:22px;background:linear-gradient(225deg,var(--obsidian) 50%,transparent 50%)}
+.hero-mark{display:block;width:min(78%,340px);margin:4px auto 28px;filter:drop-shadow(0 0 40px rgba(113,59,222,.55)) drop-shadow(0 0 90px rgba(113,59,222,.25))}
+.hero-word{display:block;width:min(56%,220px);margin:0 auto 30px}
+.readout{margin:0;display:grid;grid-template-columns:auto 1fr;gap:9px 20px;font:400 13px/1.35 var(--mono);border-top:1px solid var(--line);padding-top:22px}
+.readout dt{color:var(--muted);letter-spacing:.12em;text-transform:uppercase;font-size:11px;padding-top:2px}
+.readout dd{margin:0;color:var(--silver)}
+.readout .ok{color:var(--ok)}
+@media (max-width:900px){.hero .wrap{grid-template-columns:1fr}.panel{max-width:520px}}
+
+/* stats strip */
+.stats{border-bottom:1px solid var(--line);background:var(--graphite)}
+.stats ul{list-style:none;margin:0 auto;padding:0;display:grid;grid-template-columns:repeat(6,1fr)}
+.stats li{padding:26px 20px;border-left:1px solid var(--line)}
+.stats li:first-child{border-left:0}
+.stats b{display:block;font:700 clamp(24px,2.4vw,32px)/1.1 var(--display);color:var(--silver);font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--muted)}
+@media (max-width:1000px){.stats ul{grid-template-columns:repeat(3,1fr)}.stats li:nth-child(4){border-left:0}.stats li:nth-child(n+4){border-top:1px solid var(--line)}}
+@media (max-width:560px){.stats ul{grid-template-columns:repeat(2,1fr)}.stats li{border-left:0!important;border-top:1px solid var(--line)}.stats li:nth-child(-n+2){border-top:0}.stats li:nth-child(odd){border-right:1px solid var(--line)}}
+
+/* sections */
+section{padding:clamp(72px,10vw,136px) 0;border-bottom:1px solid var(--line)}
+.head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 64px;align-items:end;margin-bottom:clamp(40px,5vw,64px)}
+.head h2{font-size:clamp(34px,4.4vw,58px);letter-spacing:-.02em}
+.head p{margin:0;font-size:18px}
+@media (max-width:860px){.head{grid-template-columns:1fr}}
+
+/* audience cards */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:1px;background:var(--line);border:1px solid var(--line)}
+.card{background:var(--obsidian);padding:clamp(26px,2.6vw,36px);position:relative;transition:background .16s}
+.card:hover{background:#0E0E17}
+.card .num{font:500 12px/1 var(--mono);letter-spacing:.2em;color:var(--muted);display:block;margin-bottom:22px}
+.card .ico{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);background:var(--graphite);color:var(--lav);margin-bottom:22px}
+.card .ico svg{width:22px;height:22px}
+.card h3{font-size:24px;margin-bottom:8px}
+.card .sub{color:var(--muted);font-size:15px;margin-bottom:18px}
+.card ul{list-style:none;margin:0;padding:0}
+.card li{position:relative;padding:0 0 0 22px;margin:0 0 11px;font-size:15.5px;line-height:1.55}
+.card li::before{content:"";position:absolute;left:0;top:.62em;width:9px;height:1px;background:var(--lav)}
+.card .honest{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line);font-size:14px;color:var(--muted)}
+.card.wide{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:12px 56px}
+.card.wide ul{columns:2;column-gap:40px}
+.card.wide li{break-inside:avoid}
+@media (max-width:860px){.card.wide{grid-template-columns:1fr}.card.wide ul{columns:1}}
+
+/* move */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;counter-reset:s;margin-bottom:48px}
+.step{border:1px solid var(--line);background:var(--graphite);padding:clamp(26px,2.6vw,36px);position:relative}
+.step::before{counter-increment:s;content:"0" counter(s);font:700 56px/1 var(--display);color:transparent;-webkit-text-stroke:1px var(--lav);display:block;margin-bottom:22px;opacity:.9}
+.step h3{font-size:22px;margin-bottom:12px}
+.step p{font-size:15.5px}
+.step p:last-child{margin:0}
+@media (max-width:900px){.steps{grid-template-columns:1fr}}
+.familiar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.familiar > div{border:1px solid var(--line);padding:clamp(24px,2.4vw,32px)}
+.familiar h3{font-size:19px;margin-bottom:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0;padding:0}
+.chips li{border:1px solid var(--line);background:var(--raised);color:var(--silver);font-size:14px;padding:6px 12px}
+.keys{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.keys li{display:flex;justify-content:space-between;gap:16px;font-size:15px;border-bottom:1px solid rgba(46,45,64,.6);padding-bottom:10px}
+.keys li:last-child{border:0;padding:0}
+@media (max-width:860px){.familiar{grid-template-columns:1fr}}
+
+/* privacy */
+.promises{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:24px 32px;list-style:none;margin:0 0 56px;padding:0}
+.promises li{border-top:1px solid var(--lav);padding-top:18px}
+.promises b{display:block;font:700 20px/1.25 var(--display);color:var(--silver);margin-bottom:8px}
+.promises span{font-size:15.5px}
+.conn{border:1px solid var(--line);background:var(--graphite)}
+.conn header{padding:22px clamp(20px,2.4vw,32px);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;align-items:baseline}
+.conn header h3{font-size:19px}
+.conn header p{margin:0;font-size:14px;color:var(--muted)}
+.conn table{width:100%;border-collapse:collapse;font-size:15px}
+.conn th,.conn td{text-align:left;padding:14px clamp(20px,2.4vw,32px);border-bottom:1px solid var(--line);vertical-align:top}
+.conn tr:last-child td{border-bottom:0}
+.conn th{font:500 11px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.conn td:first-child{color:var(--silver);font-weight:500;width:28%}
+@media (max-width:700px){.conn thead{display:none}.conn tr{display:block;border-bottom:1px solid var(--line);padding:10px 0}.conn tr:last-child{border:0}.conn td{display:block;border:0;padding:4px 20px;width:auto!important}}
+
+/* beta */
+.beta-box{border:1px solid rgba(230,194,106,.45);background:linear-gradient(180deg,rgba(230,194,106,.06),rgba(230,194,106,.015));padding:clamp(28px,4vw,56px);display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:24px 64px}
+.beta-box .eyebrow{color:var(--warn)}.beta-box .eyebrow::before{background:var(--warn)}
+.beta-box h2{font-size:clamp(32px,3.6vw,48px);margin-bottom:18px}
+.beta-box ul{list-style:none;margin:0;padding:0}
+.beta-box li{padding:0 0 16px 34px;position:relative;margin-bottom:16px;border-bottom:1px solid rgba(230,194,106,.16)}
+.beta-box li:last-child{border:0;margin:0;padding-bottom:0}
+.beta-box li::before{content:"!";position:absolute;left:0;top:2px;width:20px;height:20px;border:1px solid var(--warn);color:var(--warn);font:700 12px/18px var(--mono);text-align:center}
+.beta-box li.good::before{content:"\2713";border-color:var(--ok);color:var(--ok);font-family:var(--sans)}
+@media (max-width:860px){.beta-box{grid-template-columns:1fr}}
+
+/* faq */
+.faq{border-top:1px solid var(--line);max-width:980px}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;padding:24px 48px 24px 0;position:relative;font:600 clamp(18px,1.6vw,21px)/1.35 var(--display);color:var(--silver)}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"";position:absolute;right:8px;top:50%;width:12px;height:12px;border-right:1.5px solid var(--lav);border-bottom:1.5px solid var(--lav);transform:translateY(-70%) rotate(45deg);transition:transform .16s}
+.faq details[open] summary::after{transform:translateY(-30%) rotate(225deg)}
+.faq summary:hover{color:#fff}
+.faq .a{padding:0 48px 26px 0;max-width:78ch}
+.faq .a p:last-child{margin:0}
+
+/* get */
+.get{text-align:center;background:radial-gradient(60% 90% at 50% 0%,rgba(113,59,222,.22),transparent 70%)}
+.get .mark{width:72px;height:72px;margin:0 auto 28px;display:block;filter:drop-shadow(0 0 28px rgba(113,59,222,.6))}
+.get h2{font-size:clamp(36px,5vw,64px);margin-bottom:18px;letter-spacing:-.02em}
+.get .lede{margin:0 auto 36px;text-wrap:balance}
+.get .ctas{justify-content:center}
+.req{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;list-style:none;padding:0;margin:28px auto 0;max-width:900px}
+.req li{border:1px solid var(--line);padding:8px 14px;font-size:14px;color:var(--body);background:rgba(23,23,34,.7)}
+
+/* footer */
+footer{padding:56px 0 64px;font-size:14px;color:var(--muted)}
+footer .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:32px 64px}
+footer .brand{margin-bottom:16px}
+footer p{margin:0 0 10px}
+footer a{color:var(--body)}
+@media (max-width:800px){footer .wrap{grid-template-columns:1fr}}
+
+#trial .wrap{max-width:800px}
+#trial label{display:flex;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--line);color:var(--silver);flex-wrap:wrap}
+#trial select,#trial textarea,#trial input{background:var(--raised);color:var(--silver);border:1px solid var(--muted);border-radius:10px;padding:10px;font:inherit;max-width:100%}
+#trial select{margin-left:auto}
+#trial textarea{width:100%}
+#trial output{display:block;color:var(--ok);margin:18px 0}
+#trial button[hidden]{display:none}
+#trial button{cursor:pointer}
+#report{scroll-margin-top:100px;margin-top:48px}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="RIVEN home">
+      {{MARK:mark}}
+      {{WORDMARK:wordmark}}
+      <span class="tag">BETA</span>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#for-you">Made for you</a>
+      <a href="#switch">Switching</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#beta">Beta status</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-primary" href="#trial">Test RIVEN</a>
+  </div>
+</header>
+
+<main id="main">
+<div class="hero" id="top">
+  <svg class="hero-bg" viewBox="0 0 2560 1440" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><defs><filter id="hb1" filterUnits="userSpaceOnUse" x="-200" y="-200" width="2960" height="1840"><feGaussianBlur stdDeviation="70"/></filter><filter id="hb2" filterUnits="userSpaceOnUse" x="-200" y="-200" width="2960" height="1840"><feGaussianBlur stdDeviation="22"/></filter><linearGradient id="hfa" x1="0" x2="1"><stop offset="0" stop-color="#713BDE" stop-opacity="0"/><stop offset=".45" stop-color="#713BDE" stop-opacity=".85"/><stop offset="1" stop-color="#3a1d86" stop-opacity=".5"/></linearGradient><linearGradient id="hfb" x1="0" x2="1"><stop offset="0" stop-color="#A879FF" stop-opacity="0"/><stop offset=".6" stop-color="#A879FF" stop-opacity=".7"/><stop offset="1" stop-color="#A879FF" stop-opacity="0"/></linearGradient><radialGradient id="hvig" cx=".5" cy=".5" r=".75"><stop offset=".5" stop-color="#09090F" stop-opacity="0"/><stop offset="1" stop-color="#09090F" stop-opacity=".8"/></radialGradient><linearGradient id="hfade" x1="0" x2="1"><stop offset="0" stop-color="#09090F" stop-opacity=".85"/><stop offset=".55" stop-color="#09090F" stop-opacity=".2"/><stop offset="1" stop-color="#09090F" stop-opacity="0"/></linearGradient></defs><rect width="2560" height="1440" fill="#09090F"/><path d="M-200 1250 C 500 1180, 900 700, 1500 760 S 2400 420, 2900 160" stroke="url(#hfa)" stroke-width="380" fill="none" filter="url(#hb1)" opacity=".6"/><path d="M-100 1420 C 700 1330, 1100 980, 1650 960 S 2350 700, 2800 520" stroke="#2a1366" stroke-width="300" fill="none" filter="url(#hb1)" opacity=".9"/><path d="M300 1240 C 900 1150, 1150 820, 1620 830 S 2300 560, 2700 330" stroke="url(#hfa)" stroke-width="90" fill="none" filter="url(#hb2)" opacity=".7"/><path d="M420 1225 C 960 1130, 1190 845, 1640 850 S 2310 585, 2720 360" stroke="url(#hfb)" stroke-width="3" fill="none"/><path d="M420 1225 C 960 1130, 1190 845, 1640 850 S 2310 585, 2720 360" stroke="#fff" stroke-opacity=".3" stroke-width="1.2" fill="none"/><rect width="2560" height="1440" fill="url(#hfade)"/><rect width="2560" height="1440" fill="url(#hvig)"/></svg>
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">RIVEN 1.0 Public Beta 1 · Leviathan</p>
+      <h1>Beautiful. Private.<br><span>Yours.</span></h1>
+      <p class="lede">RIVEN is a free Linux desktop that looks premium, keeps your data yours, runs your games and your code, and makes leaving Windows easy.</p>
+      <div class="ctas">
+        <a class="btn btn-primary" href="#trial">Test RIVEN
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></a>
+        <a class="btn btn-ghost" href="#get">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Get the beta</a>
+      </div>
+      <ul class="fineprint">
+        <li>Free</li>
+        <li>Try it from a USB stick: your PC stays as it is</li>
+        <li>Built on Debian 13</li>
+      </ul>
+    </div>
+    <div class="panel" aria-label="RIVEN at a glance">
+      {{MARK:hero-mark}}
+      {{WORDMARK:hero-word}}
+      <dl class="readout">
+        <dt>Base</dt><dd>Debian 13 “trixie”</dd>
+        <dt>Desktop</dt><dd>RIVEN Shell on KDE’s KWin</dd>
+        <dt>Kernel</dt><dd>6.18 · RIVEN build</dd>
+        <dt>Telemetry</dt><dd class="ok">none</dd>
+        <dt>Ads</dt><dd class="ok">none</dd>
+        <dt>Account</dt><dd class="ok">not needed</dd>
+        <dt>Status</dt><dd>public beta</dd>
+      </dl>
+    </div>
+  </div>
+</div>
+
+<div class="stats" aria-label="RIVEN in numbers">
+  <ul class="wrap">
+    <li><b>2,060</b><span>switchable add-ons</span></li>
+    <li><b>199</b><span>Windows apps in the Store</span></li>
+    <li><b>168</b><span>security tools, sorted</span></li>
+    <li><b>11</b><span>Cyber Lab missions</span></li>
+    <li><b>10</b><span>classic games built in</span></li>
+    <li><b>0</b><span>trackers, ads or accounts</span></li>
+  </ul>
+</div>
+
+<section id="for-you" aria-labelledby="for-you-h">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <p class="eyebrow">Made for you</p>
+        <h2 id="for-you-h">One desktop.<br>Whoever you are.</h2>
+      </div>
+      <p>Everything below is in Public Beta 1 today. Where something still needs testing on real computers, we say so.</p>
+    </div>
+
+    <div class="grid">
+      <article class="card">
+        <span class="num">01</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><rect x="3" y="4" width="18" height="13"/><path d="M8 21h8M12 17v4"/></svg></div>
+        <h3>Everyday &amp; work</h3>
+        <p class="sub">Familiar from the first click.</p>
+        <ul>
+          <li>Apps with names you know: Notepad, File Explorer, Photos, Paint, Calculator, Snipping Tool, PDF Reader. Proven open-source apps, set up for you.</li>
+          <li>Windows shortcuts work: <kbd>Win</kbd> to search, <kbd>Win</kbd>+<kbd>V</kbd> clipboard history, <kbd>Win</kbd>+<kbd>.</kbd> emoji, <kbd>Win</kbd>+<kbd>Z</kbd> snap layouts.</li>
+          <li>Printing and scanning, Phone Link for your phone, and nearby sharing.</li>
+          <li>Update Center takes a snapshot before every update. System Doctor checks your PC and fixes things in one click.</li>
+          <li>Back up your home folder to a USB drive, every evening it’s plugged in.</li>
+        </ul>
+      </article>
+
+      <article class="card">
+        <span class="num">02</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M6 8h12l3 9a2 2 0 0 1-3.4 1.6L15 16H9l-2.6 2.6A2 2 0 0 1 3 17z"/><path d="M8 10.5v3M6.5 12h3M16 11h.01M17.5 13h.01"/></svg></div>
+        <h3>Gamers</h3>
+        <p class="sub">Your library, ready to play.</p>
+        <ul>
+          <li>NVIDIA’s own driver is built in for RTX 20-series cards and newer. AMD and Intel graphics use the standard open drivers.</li>
+          <li>Gaming Center: Steam, Heroic and Lutris games in one library. Steam installs once you accept its licence.</li>
+          <li>Game mode with one switch, MangoHud overlay, controller support, and the latest Proton GE in one click.</li>
+          <li>Ten classic games built in: Solitaire, Minesweeper, Mahjong, Sudoku, Chess and more.</li>
+        </ul>
+        <p class="honest">Honest note: many Windows games run through Proton, but some online games with anti-cheat do not run on Linux at all.</p>
+      </article>
+
+      <article class="card">
+        <span class="num">03</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></div>
+        <h3>Coders</h3>
+        <p class="sub">A real Linux, with good taste.</p>
+        <ul>
+          <li>Debian 13 underneath: <code>apt</code> and its huge package archive, plus Flathub in the Store.</li>
+          <li>Code Editor (Kate) built in; VS Code and friends one click away in the Store.</li>
+          <li>A neon terminal with a fast prompt, 541 colour themes, and a tiled “Neon Terminal” layout.</li>
+          <li>RIVEN Move brings your SSH keys, Git settings and VS Code settings over.</li>
+          <li>The launcher does maths, unit conversion, commands and search shortcuts.</li>
+        </ul>
+      </article>
+
+      <article class="card">
+        <span class="num">04</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div>
+        <h3>Privacy people</h3>
+        <p class="sub">Nothing leaves without you knowing.</p>
+        <ul>
+          <li>No telemetry, no ads, no account. Every automatic connection is listed in public.</li>
+          <li>LibreWolf as the browser, with uBlock Origin locked on and HTTPS-only.</li>
+          <li>Privacy Center: encrypted DNS (optionally ad-blocking for every app), a firewall that blocks incoming connections, the OpenSnitch app firewall, and the official Tor Browser one click away.</li>
+          <li>NetScope shows live which app talks to which server. Encrypted Vault folder. Panic button.</li>
+          <li>Wi-Fi shows each network a different made-up device address.</li>
+        </ul>
+      </article>
+
+      <article class="card">
+        <span class="num">05</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><rect x="3" y="4" width="18" height="16"/><path d="M7 9l3 3-3 3M12 15h5"/></svg></div>
+        <h3>Hackers &amp; security learners</h3>
+        <p class="sub">Learn by doing, legally.</p>
+        <ul>
+          <li>Cyber Lab: 11 guided, defender-style missions that run only on your own computer, with hints, flag checks and 12 cheat sheets.</li>
+          <li>Security toolkit: Nmap, John the Ripper, Hashcat, Wireshark and more preinstalled; 168 tools in 11 Kali-style categories, one click each.</li>
+          <li>Security Center: a malware and crypto-miner scanner with quarantine. Scans stay on your computer.</li>
+        </ul>
+        <p class="honest">For learning on computers you own or may test. Cyber Lab shows a legal-use notice first.</p>
+      </article>
+
+      <article class="card">
+        <span class="num">06</span>
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M4 20l4-1L19 8l-3-3L5 16z"/><path d="M14 7l3 3"/></svg></div>
+        <h3>Creators</h3>
+        <p class="sub">Make things, make it yours.</p>
+        <ul>
+          <li>Paint, Photos, screenshots and screen recording, Media Player, and a Music app with synced lyrics.</li>
+          <li>The Store searches Debian and Flathub together: OBS Studio, Krita, GIMP, Blender, Kdenlive and thousands more.</li>
+          <li>2,060 add-ons: 114 accent colours, 60 wallpapers, sound packs, desktop widgets, window effects.</li>
+          <li>Real weather behind your windows: rain, snow, storms and starry nights.</li>
+        </ul>
+      </article>
+
+      <article class="card wide">
+        <div>
+          <span class="num">07</span>
+          <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" aria-hidden="true"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/></svg></div>
+          <h3>Students</h3>
+          <p class="sub">Free, no account, works from a USB stick.</p>
+        </div>
+        <ul>
+          <li>PDF Reader, printing and scanning built in; office suites like LibreOffice in the Store.</li>
+          <li>Clock with timers, stopwatch and alarms that ring even when it’s closed. Focus-timer and to-do widgets.</li>
+          <li>Battery saver kicks in below 20 %.</li>
+          <li>An Encrypted Vault for private files, and backups to a USB drive.</li>
+          <li>Cyber Lab to learn how security really works.</li>
+          <li>Bring your files from an old PC or Mac with RIVEN Move.</li>
+        </ul>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="switch" aria-labelledby="switch-h">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <p class="eyebrow">Moving from Windows</p>
+        <h2 id="switch-h">Switching is easy.<br>Going back is too.</h2>
+      </div>
+      <p>Try RIVEN without changing anything. Keep Windows if you install. Bring your things over in one go.</p>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <h3>Try it from a USB stick</h3>
+        <p>RIVEN runs from the stick and your computer’s memory. Your disk isn’t changed, and Windows drives are only shown read-only.</p>
+        <p>Shut down, take the stick out, and Windows starts as before.</p>
+      </div>
+      <div class="step">
+        <h3>Install next to Windows</h3>
+        <p>Choose “Next to Windows” and drag the divider to share the space (40 GB at least, 80 GB is comfortable). A helper on the stick checks your PC first.</p>
+        <p>Every time the PC starts, pick RIVEN or Windows.</p>
+      </div>
+      <div class="step">
+        <h3>Bring everything with RIVEN Move</h3>
+        <p>The first time RIVEN starts, it notices Windows and offers to bring your files, browser bookmarks and passwords, Thunderbird mail, Wi-Fi networks, fonts, wallpaper and matching apps.</p>
+        <p>From another PC: open an address in its browser and double-click one file. Nothing is ever overwritten.</p>
+      </div>
+    </div>
+
+    <div class="familiar">
+      <div>
+        <h3>Names you already know</h3>
+        <ul class="chips">
+          <li>File Explorer</li><li>Notepad</li><li>Photos</li><li>Paint</li><li>Calculator</li><li>Snipping Tool</li><li>Media Player</li><li>PDF Reader</li><li>Phone Link</li><li>Remote Desktop</li><li>Disk Management</li><li>Character Map</li><li>Camera</li><li>Archive</li>
+        </ul>
+        <p style="margin:18px 0 0;font-size:14px;color:var(--muted)">Each one is a proven open-source app (Dolphin, KWrite, Gwenview, KolourPaint…), with its real name and licence in Help → About.</p>
+      </div>
+      <div>
+        <h3>Shortcuts that just work</h3>
+        <ul class="keys">
+          <li><span>Search and start menu</span><span><kbd>Win</kbd></span></li>
+          <li><span>Clipboard history</span><span><kbd>Win</kbd>+<kbd>V</kbd></span></li>
+          <li><span>Screenshot an area</span><span><kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></span></li>
+          <li><span>Snap windows side by side</span><span><kbd>Win</kbd>+<kbd>←</kbd> <kbd>→</kbd></span></li>
+          <li><span>Task Manager</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd></span></li>
+          <li><span>Lock the screen</span><span><kbd>Win</kbd>+<kbd>L</kbd></span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="privacy" aria-labelledby="privacy-h">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <p class="eyebrow">Privacy promises</p>
+        <h2 id="privacy-h">Your computer works for you.<br>Nobody else.</h2>
+      </div>
+      <p>These come from the RIVEN Privacy Charter, the rules the project is built by. If RIVEN ever had to change one, the charter changes first, in public, in the release notes.</p>
+    </div>
+
+    <ul class="promises">
+      <li><b>No telemetry</b><span>RIVEN sends no usage data, crash reports or analytics. Ever, unless you opt in.</span></li>
+      <li><b>No ads, no ad trackers</b><span>Not in the desktop, not in the apps RIVEN makes.</span></li>
+      <li><b>Your data is never sold</b><span>Not sold, not rented, not shared.</span></li>
+      <li><b>No account needed</b><span>Installing, updating and using RIVEN need no sign-up.</span></li>
+      <li><b>Scans stay local</b><span>The virus scanner never uploads your files, or even fingerprints of them.</span></li>
+      <li><b>No hidden connections</b><span>Every connection RIVEN makes by itself is written down in public, and NetScope shows them live.</span></li>
+      <li><b>Problem reports are yours</b><span>They’re saved as a file you can read. Nothing is sent; you decide whether to share one.</span></li>
+    </ul>
+
+    <div class="conn">
+      <header>
+        <h3>What RIVEN connects to by itself</h3>
+        <p>Everything else (updates, the Store, installing apps) only happens when you ask.</p>
+      </header>
+      <table>
+        <thead><tr><th scope="col">What</th><th scope="col">Why, and what is sent</th></tr></thead>
+        <tbody>
+          <tr><td>Clock</td><td>Sets the right time from Debian’s time servers. Sends a standard time request.</td></tr>
+          <tr><td>Virus definitions</td><td>Keeps the scanner up to date (ClamAV). Asks for the newest definitions; your files never leave.</td></tr>
+          <tr><td>Ad-blocker lists</td><td>uBlock Origin in the browser refreshes its block lists every few days.</td></tr>
+          <tr><td>Weather</td><td>Only once you add a place: the forecast for that place. Never your own location.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="beta" aria-labelledby="beta-h">
+  <div class="wrap">
+    <div class="beta-box">
+      <div>
+        <p class="eyebrow">Straight talk</p>
+        <h2 id="beta-h">It’s a beta.<br>Here’s what that means.</h2>
+        <p>RIVEN works well in testing, but it hasn’t met many real computers yet. That’s what this beta is for, and why your feedback matters so much.</p>
+        <p style="margin:0"><strong>Please back up anything important before installing.</strong> Trying it from the USB stick is always safe.</p>
+      </div>
+      <ul>
+        <li class="good"><strong>Tested in virtual machines.</strong> Every build is started and checked automatically, feature by feature.</li>
+        <li><strong>First real-PC tests are under way.</strong> Problems found on the first PC have been fixed, but the fixes still need proving on real hardware.</li>
+        <li><strong>Installing next to Windows needs free space.</strong> If your Windows drive is nearly full, the installer now stops and explains how to make room first.</li>
+        <li><strong>Wi-Fi on some Realtek cards is being fixed.</strong> Have a network cable or your phone’s USB tethering ready, just in case.</li>
+        <li><strong>Secure Boot must be off for now.</strong> RIVEN isn’t signed for Secure Boot yet. If your PC uses BitLocker, keep your recovery key handy before changing it.</li>
+        <li><strong>RIVEN’s own update server isn’t online yet.</strong> Debian’s updates and security fixes work as normal.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="faq" aria-labelledby="faq-h">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <p class="eyebrow">Questions</p>
+        <h2 id="faq-h">FAQ</h2>
+      </div>
+      <p>Found a problem? <a href="#report">Make a report</a>.</p>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>Will RIVEN change or delete Windows?</summary>
+        <div class="a"><p>Not unless you choose to install it, and even then it goes <strong>next to</strong> Windows: you pick RIVEN or Windows each time the PC starts. Running RIVEN from the USB stick changes nothing on your computer. Only the option “Use the whole disk” replaces Windows, and the installer warns you in red.</p></div>
+      </details>
+      <details>
+        <summary>Is RIVEN free?</summary>
+        <div class="a"><p>Yes. No price, no subscription, no account, no ads.</p></div>
+      </details>
+      <details>
+        <summary>What do I need?</summary>
+        <div class="a"><p>A 64-bit PC that starts in UEFI mode (nearly every PC from the last ten years), a USB stick of 8 GB or more, and ideally 8 GB of memory. To install next to Windows you need at least 40 GB of free space; 80 GB or more is comfortable.</p></div>
+      </details>
+      <details>
+        <summary>What is RIVEN built on?</summary>
+        <div class="a"><p>RIVEN is built on <strong>Debian 13</strong>, one of the oldest and most trusted Linux systems, and uses <strong>KDE</strong>’s window manager (KWin) and many KDE apps. On top of that come RIVEN’s own desktop shell, Control Center, Store, Clock, Music, Cyber Lab and RIVEN Move, plus its own kernel build. RIVEN wouldn’t exist without the Debian and KDE communities and thousands of open-source developers.</p></div>
+      </details>
+      <details>
+        <summary>Will my games work?</summary>
+        <div class="a"><p>Many will. Steam’s Proton runs a large share of Windows games, and the Gaming Center gathers Steam, Heroic and Lutris games in one place. Some online games with anti-cheat refuse to run on Linux; check a game on <a href="https://www.protondb.com" rel="noreferrer noopener">ProtonDB</a> before you count on it. NVIDIA cards need to be GTX 16 / RTX 20-series or newer for full speed, and NVIDIA’s driver hasn’t been confirmed on a real NVIDIA PC yet.</p></div>
+      </details>
+      <details>
+        <summary>Can I run my Windows programs?</summary>
+        <div class="a"><p>Often there’s no need: the Store lists 199 popular Windows apps that also run on Linux (Discord, Spotify, Steam, OBS, VS Code…) and suggests alternatives for 53 that don’t. For the rest, double-click a <code>.exe</code> and RIVEN tries it with Wine. Many programs work that way; some don’t.</p></div>
+      </details>
+      <details>
+        <summary>Why does Secure Boot have to be off?</summary>
+        <div class="a"><p>Secure Boot only starts systems signed with a key Microsoft accepts, and RIVEN isn’t signed yet. Turning it off in your PC’s settings lets RIVEN start. On PCs with BitLocker or “Device encryption”, changing this can make Windows ask for its recovery key once, so have it ready first (<a href="https://aka.ms/myrecoverykey" rel="noreferrer noopener">aka.ms/myrecoverykey</a>).</p></div>
+      </details>
+      <details>
+        <summary>Does RIVEN collect anything about me?</summary>
+        <div class="a"><p>No. RIVEN has no telemetry and no accounts. The few things it connects to by itself are listed above and in the Privacy Charter. Apps you choose to install, such as Steam, Discord or Spotify, have their own privacy rules; the Store says “This app sends data to its maker.” on those.</p></div>
+      </details>
+      <details>
+        <summary>What’s in a problem report?</summary>
+        <div class="a"><p>When you run RIVEN from the beta USB stick, it saves a short report onto the stick itself (folder <code>riven-reports</code>): which drivers loaded, what Wi-Fi did, the installer’s log and a screenshot of your screen. The main system report has names, addresses and serial numbers removed; the Wi-Fi notes and the screenshot can still show things like your Wi-Fi network’s name, so have a look before you share. Nothing is ever sent anywhere by itself.</p></div>
+      </details>
+      <details>
+        <summary>How do I go back to Windows?</summary>
+        <div class="a"><p>From the USB stick: shut down and take the stick out. After installing: choose “Windows Boot Manager” in the menu when the PC starts.</p></div>
+      </details>
+      <details>
+        <summary>Who makes RIVEN?</summary>
+        <div class="a"><p>RIVEN is an independent project, made with care by a small team. <!-- TODO (Len): a sentence about you, if you want one. --> It’s not affiliated with Debian, KDE or Microsoft.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="get" id="get" aria-labelledby="get-h">
+  <div class="wrap">
+    {{MARK:mark}}
+    <h2 id="get-h">Get the beta</h2>
+    <p class="lede">Ask the person who invited you for the current USB kit and build number. This page does not host the download.</p>
+    <div class="ctas">
+      <a class="btn btn-primary" href="#trial">Test RIVEN</a>
+
+      <a class="btn btn-ghost" href="#report">Report a bug</a>
+    </div>
+    <ul class="req">
+      <li>64-bit UEFI PC</li><li>USB stick, 8 GB+</li><li>8 GB memory recommended</li><li>40 GB free to install</li><li>Secure Boot off</li>
+    </ul>
+  </div>
+</section>
+<section id="trial" aria-labelledby="trial-h">
+<div class="wrap">
+<p class="eyebrow">Live USB / First run</p>
+<h2 id="trial-h">Try the desktop</h2>
+<p>Use a prepared RIVEN USB and choose the live session. Skip installation and disk changes. Keep this page on a second device if possible. A live session can lose files on restart.</p>
+<label>Build and computer model <input id="build" placeholder="Version, laptop or PC" maxlength="160"></label>
+<label>Reach the desktop and open the launcher<select><option>Untested</option><option>Passed</option><option>Failed</option><option>Skipped</option></select></label>
+<label>Connect to Wi-Fi or Ethernet and load a page<select><option>Untested</option><option>Passed</option><option>Failed</option><option>Skipped</option></select></label>
+<label>Play audio and adjust the volume<select><option>Untested</option><option>Passed</option><option>Failed</option><option>Skipped</option></select></label>
+<label>Check display scaling and move a window<select><option>Untested</option><option>Passed</option><option>Failed</option><option>Skipped</option></select></label>
+<label>Create and reopen a text file in the live home folder<select><option>Untested</option><option>Passed</option><option>Failed</option><option>Skipped</option></select></label>
+<output id="count" aria-live="polite"></output>
+<h3 id="report">Share your findings</h3>
+<label>What happened?
+<textarea id="notes" rows="5" placeholder="Steps, expected result, actual result and any error message. Leave out personal details."></textarea></label>
+<p>Nothing is sent automatically. Save before closing this page. Review the file and send it to the person who invited you before shutting down.</p>
+<button type="button" class="btn btn-primary" id="save" hidden>Save text report</button>
+<noscript>JavaScript is off. Copy your results into a text file.</noscript>
+</div>
+</section>
+<script>
+const byId = id => document.getElementById(id)
+const checks = Array.from(document.querySelectorAll('#trial select'))
+function updateCount() {
+  const total = value => checks.filter(item => item.value === value).length
+  byId('count').textContent = total('Passed') + ' passed / ' + total('Failed') + ' failed / ' + total('Skipped') + ' skipped / ' + total('Untested') + ' left'
+}
+checks.forEach(item => item.onchange = updateCount)
+updateCount()
+byId('save').hidden = false
+byId('save').onclick = () => {
+  const lines = ['RIVEN live USB', byId('build').value, ...checks.map(item => item.parentElement.firstChild.textContent + ' - ' + item.value), byId('notes').value]
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([lines.join('\n')], {type:'text/plain;charset=utf-8'}))
+  link.download = 'riven-feedback.txt'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+}
+</script>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#top" aria-label="RIVEN home">{{MARK:mark}}{{WORDMARK:wordmark}}</a>
+      <p>RIVEN Linux 1.0 Public Beta 1 (Leviathan).</p>
+      <p>This page has no trackers, no cookies, no analytics, and loads nothing from other servers.</p>
+    </div>
+    <div>
+      <p>RIVEN is built on <strong>Debian 13</strong> and uses software from <strong>KDE</strong>, LibreWolf, Mozilla, Qt and thousands of open-source projects, each under its own licence. Debian is a registered trademark of Software in the Public Interest, Inc. KDE® is a registered trademark of KDE e.V. Windows is a trademark of Microsoft Corporation. RIVEN is an independent project and is not affiliated with or endorsed by any of them.</p>
+      <p>Typefaces: Space Grotesk and Inter, under the SIL Open Font License 1.1.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

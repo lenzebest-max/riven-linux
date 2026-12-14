@@ -1,0 +1,16 @@
+# RIVEN defaults for the PDF Reader (Okular; its viewer settings live in okularpartrc, not okularrc).
+# The account's own ~/.config/okularpartrc wins over these. Each document opens in a tab, the page bar is shown,
+# the side panel starts closed, dragging selects text (as in PDF readers on Windows), fit to width.
+[General]
+ShellOpenFileInTabs=true
+SwitchToTabIfOpen=true
+
+[Main View]
+ShowLeftPanel=false
+ShowBottomBar=true
+
+[PageView]
+MouseMode=TextSelect
+
+[Zoom]
+ZoomMode=1

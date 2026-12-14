@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Neon Terminal
+GenericName=Tiled terminal
+Comment=System info, live monitor, sound bars and an animation in one full-screen terminal (Ctrl+Q closes it)
+Exec=riven-rice
+Icon=utilities-terminal
+Terminal=false
+Categories=System;
+Keywords=rice;neon;tiled;terminal;fastfetch;btop;cava;ascii;

@@ -1,0 +1,13 @@
+usr/share/plymouth/themes/riven
+usr/share/sddm/themes/riven
+usr/share/grub/themes/riven
+usr/share/sounds/riven
+usr/share/icons/hicolor
+usr/share/pixmaps/riven.png
+usr/share/fonts/truetype/space-grotesk
+usr/share/color-schemes/RivenMidnightViolet.colors
+usr/share/konsole/Riven.colorscheme
+usr/share/konsole/Riven.profile
+usr/share/riven/wallpapers
+usr/share/konsole/RIVEN-*.colorscheme
+usr/share/konsole/Term-*.colorscheme

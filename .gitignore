@@ -1,0 +1,9 @@
+# Build artifacts are mirrored here from $RIVEN_WORK/out for Windows access.
+/out/
+*.iso
+*.qcow2
+*.img
+*.part
+/backups/
+.superpowers/
+__pycache__/

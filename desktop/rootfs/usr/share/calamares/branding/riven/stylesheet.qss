@@ -1,0 +1,170 @@
+/* RIVEN installer stylesheet: Prime look (DESIGN_SYSTEM.md, Midnight / Violet):
+ * obsidian #09090F, surface #171722, raised #1F1F2C, line #2E2D40, Royal Violet #713BDE
+ * (fills only), Lavender #A879FF (violet text, focus), Inter + Space Grotesk, square corners.
+ */
+
+QWidget {
+    background-color: #171722;
+    color: #E8E5F0;
+    font-family: "Inter";
+    font-size: 11pt;
+    selection-background-color: #713BDE;
+    selection-color: #FFFFFF;
+}
+
+QLabel { background: transparent; color: #E8E5F0; }
+QLabel:disabled { color: #8C89A0; }
+/* mainText holds an <h1>, which Qt draws at about twice this size */
+QLabel#mainText, QLabel#welcomeLabel { font-family: "Space Grotesk"; font-size: 13pt; font-weight: 300; color: #E8E5F0; }
+QLabel#resultsExplanation { font-size: 11pt; color: #B4B1C4; }
+QLabel#summaryTitle { font-size: 11pt; color: #B4B1C4; padding-bottom: 6px; }
+QLabel#summaryItemTitle { font-family: "Space Grotesk"; font-size: 15pt; font-weight: 400; color: #E8E5F0; }
+QLabel#summaryItemBody { background-color: #1F1F2C; color: #E8E5F0; border-left: 2px solid #A879FF; }
+QLabel#exec-message { color: #B4B1C4; }
+
+/* Technical chips next to the disk list ("EFI", "GPT"): not needed to choose (D-036) */
+BootInfoWidget, DeviceInfoWidget { max-width: 0px; max-height: 0px; }
+
+/* Long texts wrap instead of running off the right edge (Calamares leaves word wrap off on
+   these): the hint above the disk bars, the Done text, the Check page and the You page. */
+QLabel#m_selectLabel, QLabel#mainText, QLabel#summaryTitle, QLabel#summaryItemBody,
+QLabel#labelWhatIsYourName, QLabel#username_label_2, QLabel#hostnameLabel, QLabel#password_label_2,
+QLabel#labelChooseRootPassword, QLabel#m_encryptionUnsupportedLabel { qproperty-wordWrap: true; }
+QLabel#m_selectLabel { color: #E8E5F0; padding-top: 4px; }
+
+/* The names under the "Now" / "After installing" bars: Calamares paints them in fixed black
+   (sizes in grey), so a dark strip would hide them. They sit on a light legend card instead,
+   with a violet edge like the cards on Check, so it reads as a deliberate key, not a gap. */
+PartitionLabelsView#partitionLabel {
+    background-color: #EEEBF6;
+    border: none; border-left: 3px solid #A879FF;
+    padding-left: 6px;
+    font-size: 10pt; font-weight: 500;
+}
+/* On Check the two bars and the list of changes say it all: no name keys there, so the
+   page fits the window (1024x680) instead of growing past it. */
+#summaryStep PartitionLabelsView { max-height: 0px; min-height: 0px; }
+
+/* Keyboard page: room for "Type here to try it" (it was cut to "Typ...") */
+QLineEdit#LE_TestKeyboard { min-width: 330px; }
+
+/* Buttons: graphite, square; Next / Install in violet */
+QPushButton {
+    background-color: #1F1F2C;
+    color: #E8E5F0;
+    border: 1px solid #2E2D40;
+    border-radius: 0px;
+    padding: 9px 20px;
+    min-height: 20px;
+}
+QPushButton:hover { background-color: #282838; border-color: #3A3950; }
+QPushButton:pressed { background-color: #09090F; }
+QPushButton:focus { border: 1px solid #A879FF; }
+QPushButton:disabled { color: #5E5B70; background-color: #12121A; border-color: #1F1F2C; }
+QPushButton#view-button-next, QPushButton#view-button-install {
+    background-color: #713BDE; color: #FFFFFF; border: 1px solid #713BDE; font-weight: 600;
+}
+QPushButton#view-button-next:hover, QPushButton#view-button-install:hover { background-color: #7F4BEA; border-color: #7F4BEA; }
+QPushButton#view-button-next:focus, QPushButton#view-button-install:focus { border: 1px solid #A879FF; }
+QPushButton#view-button-next:disabled, QPushButton#view-button-install:disabled { background-color: #2A2340; color: #8C89A0; border-color: #2A2340; }
+QPushButton#view-button-cancel, QPushButton#view-button-back { background-color: transparent; border: 1px solid #2E2D40; color: #B4B1C4; }
+QPushButton#view-button-cancel:hover, QPushButton#view-button-back:hover { background-color: #282838; }
+QPushButton#view-button-cancel:focus, QPushButton#view-button-back:focus { border-color: #A879FF; }
+QPushButton#view-button-cancel:disabled, QPushButton#view-button-back:disabled { background-color: transparent; color: #77748B; border-color: #1F1F2C; }
+
+/* Inputs */
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QTextEdit {
+    background-color: #09090F;
+    color: #E8E5F0;
+    border: 1px solid #2E2D40;
+    border-radius: 0px;
+    padding: 7px 10px;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus, QTextEdit:focus { border: 1px solid #A879FF; }
+QLineEdit:disabled { color: #8C89A0; }
+QComboBox::drop-down { border: none; width: 26px; }
+QComboBox QAbstractItemView {
+    background-color: #1F1F2C; border: 1px solid #2E2D40; selection-background-color: #713BDE; selection-color: #FFFFFF;
+}
+
+/* Choices. Every indicator is 14 px + a 2 px border = 18 px. The radio is round (radius = half
+   of 18 px), filled violet with a white dot when chosen; the tick box is square, filled violet
+   with a white check mark when ticked. The marks are small SVGs in this folder. */
+QRadioButton, QCheckBox { background: transparent; spacing: 10px; padding: 4px 0; }
+QRadioButton:disabled, QCheckBox:disabled { color: #6E6A85; }
+
+QRadioButton::indicator { width: 14px; height: 14px; border-radius: 9px; border: 2px solid #4A4860; background: #09090F; }
+QRadioButton::indicator:hover { border-color: #8C89A0; }
+QRadioButton::indicator:checked {
+    border-color: #713BDE; background: #713BDE; image: url(/usr/share/calamares/branding/riven/radio-on.svg);
+}
+QRadioButton::indicator:checked:hover { border-color: #7F4BEA; background: #7F4BEA; }
+QRadioButton::indicator:focus { border-color: #A879FF; }
+QRadioButton::indicator:disabled { border-color: #2E2D40; background: #12121A; }
+QRadioButton::indicator:checked:disabled {
+    border-color: #2A2340; background: #2A2340; image: url(/usr/share/calamares/branding/riven/radio-on-disabled.svg);
+}
+
+QCheckBox::indicator, QGroupBox::indicator,
+QListView::indicator, QTreeView::indicator, QTableView::indicator {
+    width: 14px; height: 14px; border-radius: 0px; border: 2px solid #4A4860; background: #09090F;
+}
+QCheckBox::indicator:hover, QGroupBox::indicator:hover,
+QListView::indicator:hover, QTreeView::indicator:hover, QTableView::indicator:hover { border-color: #8C89A0; }
+QCheckBox::indicator:checked, QGroupBox::indicator:checked,
+QListView::indicator:checked, QTreeView::indicator:checked, QTableView::indicator:checked {
+    border-color: #713BDE; background: #713BDE; image: url(/usr/share/calamares/branding/riven/check.svg);
+}
+QCheckBox::indicator:indeterminate,
+QListView::indicator:indeterminate, QTreeView::indicator:indeterminate, QTableView::indicator:indeterminate {
+    border-color: #713BDE; background: #713BDE; image: url(/usr/share/calamares/branding/riven/check-partial.svg);
+}
+QCheckBox::indicator:checked:hover, QGroupBox::indicator:checked:hover,
+QListView::indicator:checked:hover, QTreeView::indicator:checked:hover, QTableView::indicator:checked:hover {
+    border-color: #7F4BEA; background: #7F4BEA;
+}
+QCheckBox::indicator:focus, QGroupBox::indicator:focus { border-color: #A879FF; }
+QCheckBox::indicator:disabled, QGroupBox::indicator:disabled { border-color: #2E2D40; background: #12121A; }
+QCheckBox::indicator:checked:disabled, QGroupBox::indicator:checked:disabled {
+    border-color: #2A2340; background: #2A2340; image: url(/usr/share/calamares/branding/riven/check-disabled.svg);
+}
+/* A ticked box in a selected (violet) list row: a white edge keeps it visible */
+QListView::indicator:checked:selected, QTreeView::indicator:checked:selected, QTableView::indicator:checked:selected { border-color: #FFFFFF; }
+
+/* Lists and disk tables */
+QListView, QTreeView, QTableView {
+    background-color: #09090F;
+    alternate-background-color: #171722;
+    border: 1px solid #2E2D40;
+    border-radius: 0px;
+    outline: none;
+}
+QListView::item, QTreeView::item { padding: 6px; border-radius: 0px; }
+QListView::item:selected, QTreeView::item:selected, QTableView::item:selected { background-color: #713BDE; color: #FFFFFF; }
+QListView::item:hover:!selected, QTreeView::item:hover:!selected { background-color: #1F1F2C; }
+QListView:focus, QTreeView:focus, QTableView:focus { border-color: #A879FF; }
+QHeaderView::section {
+    background-color: #171722; color: #8C89A0; border: none; border-bottom: 1px solid #2E2D40;
+    padding: 6px 8px; font-family: "JetBrains Mono"; font-size: 8pt;
+}
+
+QGroupBox { border: 1px solid #2E2D40; border-radius: 0px; margin-top: 14px; padding: 12px; }
+QGroupBox::title { subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #8C89A0; }
+
+/* Progress */
+QProgressBar {
+    background-color: #1F1F2C; border: none; border-radius: 0px; height: 6px; text-align: center; color: transparent;
+}
+QProgressBar::chunk { background-color: #713BDE; border-radius: 0px; }
+
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #2E2D40; border-radius: 0px; min-height: 30px; }
+QScrollBar::handle:vertical:hover { background: #3A3950; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #2E2D40; border-radius: 0px; min-width: 30px; }
+
+QToolTip { background-color: #1F1F2C; color: #E8E5F0; border: 1px solid #2E2D40; padding: 6px; }
+
+QMessageBox, QDialog { background-color: #171722; }
+QMessageBox QLabel { font-size: 11pt; }

@@ -1,0 +1,12 @@
+#!/bin/sh
+# RIVEN identifies itself in /usr/lib/os-release, which belongs to base-files (Essential).
+# The diversion is added without --rename: base-files' file stays in place until this
+# package's own copy replaces it during unpack, so os-release never goes missing; future
+# base-files versions are written to /usr/lib/os-release.debian.
+# /etc/issue is not diverted (it is a conffile of base-files); the RIVEN console banner is
+# /etc/issue.d/riven.issue, which the login prompt shows after /etc/issue.
+set -e
+if [ "$1" = install ] || [ "$1" = upgrade ]; then
+    dpkg-divert --package riven-base --add --no-rename --divert /usr/lib/os-release.debian /usr/lib/os-release
+fi
+#DEBHELPER#

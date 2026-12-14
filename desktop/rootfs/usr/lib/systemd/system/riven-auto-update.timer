@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for RIVEN desktop updates after boot and every six hours
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=6h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

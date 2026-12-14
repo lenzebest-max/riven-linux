@@ -1,0 +1,22 @@
+#!/bin/sh
+# RIVEN installer step (inside the new system): rewrite every file GRUB reads
+# without sparse holes.
+#
+# Why: the installer copies the system with rsync --sparse, and Btrfs (no-holes
+# feature, the mkfs default) then stores trailing zero bytes as a hole. Linux
+# reads holes back as zeros, but GRUB 2.12's Btrfs driver returns a short read
+# and refuses to boot ("premature end of file /@/boot/vmlinuz-..."). Found by
+# the automated install test, 2026-11-01. Files written later by dpkg or
+# update-initramfs are written normally and are not affected.
+set -e
+
+for dir in /boot /usr/share/grub; do
+  [ -d "$dir" ] || continue
+  # -xdev keeps /boot/efi (FAT, read by firmware, not by GRUB's Btrfs driver) out.
+  find "$dir" -xdev -type f | while IFS= read -r f; do
+    cp -p --sparse=never "$f" "$f.riven-unsparse"
+    mv -f "$f.riven-unsparse" "$f"
+  done
+done
+sync
+echo "riven-installer: boot files rewritten without holes"

@@ -1,0 +1,15 @@
+[Common]
+OutlineIntensity=OutlineLow
+ShadowSize=ShadowVeryLarge
+ShadowStrength=230
+ShadowColor=0,0,0
+
+[Windeco]
+TitleAlignment=AlignLeft
+DrawBorderOnMaximizedWindows=false
+DrawBackgroundGradient=false
+ButtonSize=ButtonDefault
+DrawTitleBarSeparator=false
+
+[Style]
+MenuOpacity=88

@@ -1,0 +1,11 @@
+[Unit]
+Description=RIVEN: warn when the disk is almost full
+Documentation=file:///usr/lib/riven/riven-space-watch
+
+[Service]
+Type=oneshot
+Slice=background.slice
+Nice=10
+ExecStart=/usr/lib/riven/riven-space-watch
+# the notification waits up to 15 minutes for a button
+TimeoutStartSec=20min

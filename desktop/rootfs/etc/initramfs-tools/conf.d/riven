@@ -1,0 +1,3 @@
+# RIVEN: zstd initramfs with broad driver coverage (live media boots on unknown hardware).
+COMPRESS=zstd
+MODULES=most

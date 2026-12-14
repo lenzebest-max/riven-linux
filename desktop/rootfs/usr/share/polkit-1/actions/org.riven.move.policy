@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>RIVEN Linux</vendor>
+  <action id="org.riven.move">
+    <description>Install apps, receive data and link Windows folders with RIVEN Move</description>
+    <message>RIVEN Move needs your password to install apps, to let your other computer connect, or to keep Windows open read-only for linked folders.</message>
+    <icon_name>riven</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/riven/riven-move-root</annotate>
+  </action>
+</policyconfig>

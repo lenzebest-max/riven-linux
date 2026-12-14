@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.dolphin presented as "File Explorer" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=File Explorer
+GenericName=Files and folders
+Comment=Browse, open and organise your files
+Icon=riven-explorer
+Exec=dolphin %u
+TryExec=dolphin
+Terminal=false
+Categories=Qt;KDE;System;FileTools;FileManager;
+Keywords=files;folders;explorer;file manager;documents;downloads;dolphin;
+StartupNotify=true
+StartupWMClass=org.kde.dolphin
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.dolphin

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=RIVEN Welcome
+Comment=First-login setup: look, moving from another computer, privacy, apps
+Exec=/usr/lib/riven/riven-welcome-once
+NoDisplay=true
+X-KDE-autostart-phase=2

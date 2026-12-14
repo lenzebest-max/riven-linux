@@ -1,0 +1,10 @@
+[Unit]
+Description=RIVEN Security: weekly quick malware scan
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

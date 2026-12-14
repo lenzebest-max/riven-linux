@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kamoso presented as "Camera" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Camera
+GenericName=Webcam
+Comment=Take photos and videos with your webcam
+Icon=riven-camera
+Exec=kamoso
+TryExec=kamoso
+Terminal=false
+Categories=Qt;KDE;AudioVideo;
+Keywords=camera;webcam;photo;video;kamoso;
+StartupNotify=true
+StartupWMClass=org.kde.kamoso
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kamoso

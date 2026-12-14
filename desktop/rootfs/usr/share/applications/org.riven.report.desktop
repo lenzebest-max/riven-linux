@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Diagnostic Report
+GenericName=System report
+Comment=Create a local troubleshooting report (personal details removed, nothing is sent)
+Exec=konsole --hold -e riven-report
+Icon=riven
+Categories=System;
+Keywords=report;diagnostic;troubleshoot;logs;support;bug;

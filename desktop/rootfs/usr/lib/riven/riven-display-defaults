@@ -1,0 +1,70 @@
+#!/usr/bin/python3
+"""RIVEN display defaults, applied once per screen: adaptive sync (VRR) set to "Automatic".
+
+KWin 6.3 gives a screen it has not seen before adaptive sync "Never" (generateConfig in
+kwin/src/outputconfigurationstore.cpp). "Automatic" only switches it on while a full-screen game or
+video is shown, where it removes stutter and tearing; the desktop keeps its fixed refresh rate (KWin
+already picks the screen's highest refresh rate at its native resolution by itself, chooseMode()).
+Screens without adaptive sync are left alone: libkscreen leaves "vrrPolicy" out of their JSON.
+Each screen (connector) is handled once, so a choice made later in Control Center > Display stays.
+
+Started by riven-session in the background once KWin runs; prints what it changed.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "riven" / "display-defaults"
+NEVER = 0                                   # libkscreen Output::VrrPolicy: Never 0, Always 1, Automatic 2
+
+
+def doctor(*args):
+    return subprocess.run(["kscreen-doctor", *args], capture_output=True, text=True, timeout=15)
+
+
+def outputs(tries=40):
+    """kscreen-doctor's outputs once KWin's output management answers (up to ~20 s), else None."""
+    for _ in range(tries):
+        try:
+            r = doctor("-j")
+            if r.returncode == 0:
+                return json.loads(r.stdout).get("outputs", [])
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(0.5)
+    return None
+
+
+def main():
+    outs = outputs()
+    if outs is None:
+        print("riven-display-defaults: kscreen-doctor did not answer; nothing changed")
+        return 0
+    STATE.mkdir(parents=True, exist_ok=True)
+    for o in outs:
+        name = str(o.get("name") or "")
+        if not name or not o.get("connected") or not o.get("enabled") or "vrrPolicy" not in o:
+            continue
+        mark = STATE / ("vrr-" + re.sub(r"[^A-Za-z0-9_.-]", "_", name))
+        if mark.exists():
+            continue
+        if o.get("vrrPolicy") == NEVER:
+            try:
+                r = doctor(f"output.{name}.vrrpolicy.automatic")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                print(f"riven-display-defaults: {name}: {e}")
+                continue
+            if r.returncode != 0:
+                print(f"riven-display-defaults: {name}: kscreen-doctor failed: {(r.stderr or r.stdout).strip()}")
+                continue
+            print(f"riven-display-defaults: {name}: adaptive sync set to automatic")
+        mark.touch()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

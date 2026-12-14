@@ -1,0 +1,53 @@
+#!/bin/sh
+# RIVEN: run a Windows program (.exe, .msi, .bat, .lnk) with Wine. Opened by double-clicking one
+# in Files (org.riven.windows-apps.desktop). Wine ships with RIVEN; if it was removed, it is installed
+# again from Debian through the Gaming Center's helper (asks for your password once).
+# All programs share one Windows folder ("prefix"): ~/.local/share/riven/wine (its C: drive is drive_c).
+# Set WINEPREFIX to use another one. Programs that don't work here often do in Bottles (Store).
+f="${1:-}"
+[ -n "$f" ] || { echo "usage: riven-run-windows FILE [ARG ...]"; exit 2; }
+[ -f "$f" ] || { notify-send -a "RIVEN" -i dialog-error "Can't open this file" "$(basename "$f") was not found."; exit 1; }
+shift
+f="$(realpath -- "$f")" || exit 1
+name="$(basename "$f")"
+
+if ! command -v wine >/dev/null 2>&1; then
+  notify-send -a "RIVEN" -i wine "Setting up Windows app support" "Installing Wine from Debian. This takes a few minutes, once."
+  if ! pkexec /usr/lib/riven/riven-games --json install wine >/dev/null; then
+    notify-send -a "RIVEN" -i dialog-error "Wine was not installed" "Open the Gaming Center to install it, then try again."
+    exit 1
+  fi
+fi
+
+export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/riven/wine}"
+export WINEDEBUG="${WINEDEBUG:--all}"
+# Close the lock descriptor in child processes so a background Wine server cannot retain it.
+mkdir -p "$WINEPREFIX" || exit 1
+(
+  flock 9 || exit 1
+  [ ! -f "$WINEPREFIX/system.reg" ] || exit 0
+  notify-send -a "RIVEN" -i wine "Getting Windows app support ready" "First time only. This takes about a minute."
+  if ! wineboot --init 9>&- >/dev/null 2>&1 || [ ! -f "$WINEPREFIX/system.reg" ]; then
+    notify-send -a "RIVEN" -i dialog-error "Could not prepare Wine" "Check the available disk space and Wine installation in Gaming Center."
+    exit 1
+  fi
+  wine reg add 'HKCU\Software\Wine\FileOpenAssociations' /v Enable /d N /f 9>&- >/dev/null 2>&1 || :
+) 9>"$WINEPREFIX/.riven-init.lock" || exit 1
+
+winpath() { winepath -w "$1" 2>/dev/null || printf '%s' "$1"; }
+cd "$(dirname "$f")" || exit 1
+lower="$(printf '%s' "$name" | tr 'A-Z' 'a-z')"
+case "$lower" in
+  *.msi|*setup*.exe|*install*.exe)
+    notify-send -a "RIVEN" -i wine "Installing $name" "Follow the installer's steps. It runs with Wine." ;;
+esac
+case "$lower" in
+  *.msi) wine msiexec /i "$(winpath "$f")" "$@" ;;
+  *.bat|*.cmd) wine cmd /c "$(winpath "$f")" "$@" ;;
+  *) wine start /unix "$f" "$@" ;;
+esac
+result=$?
+if [ "$result" -ne 0 ]; then
+  notify-send -a "RIVEN" -i dialog-error "Wine returned an error" "$name (code $result). Try a separate environment in Bottles or check the app's requirements."
+fi
+exit "$result"

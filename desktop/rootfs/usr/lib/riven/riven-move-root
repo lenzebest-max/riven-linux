@@ -1,0 +1,203 @@
+#!/usr/bin/python3
+"""riven-move-root: the administrator actions RIVEN Move needs (run through pkexec,
+polkit action org.riven.move).
+
+  riven-move-root apt-install PKG...   install apps RIVEN Move suggested; only Debian names listed in
+                                       /usr/share/riven/move/apps.json are accepted
+  riven-move-root portguard PORT PID   while the RIVEN Move process PID (yours) runs, let devices on the
+                                       home network (private addresses only) reach PORT; the opening is
+                                       removed when that process ends and never survives a reboot
+  riven-move-root link-mount DEVICE    keep a Windows (NTFS) partition on a fixed disk mounted READ-ONLY at
+                                       /mnt/windows, also after a reboot (one /etc/fstab line: ro, nofail,
+                                       mounted on first use), so folders linked instead of copied keep working
+                                       (D-039). Windows is never mounted writable.
+"""
+import sys; sys.dont_write_bytecode = True
+import argparse, json, os, pwd, re, signal, stat, subprocess, time
+from pathlib import Path
+
+APPS = Path("/usr/share/riven/move/apps.json")
+PORT = 47800
+COMMENT = "riven-move"
+JSON = False
+FSTAB = Path("/etc/fstab")
+LINK_BASE = "/mnt/windows"
+LINK_MARK = "# RIVEN Move: Windows, read-only, so linked folders keep working (riven-move-root link-mount)"
+
+
+def emit(obj):
+    print(json.dumps(obj) if JSON else obj.get("message", obj), flush=True)
+
+
+def allowed_packages(apps_file=APPS):
+    return {a["install"]["apt"] for a in json.loads(Path(apps_file).read_text())["apps"] if "apt" in a["install"]}
+
+
+def validate_packages(pkgs, allow):
+    bad = [p for p in pkgs if p not in allow or not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", p)]
+    if bad:
+        raise ValueError("not a RIVEN Move app: " + ", ".join(bad[:5]))
+    return list(dict.fromkeys(pkgs))
+
+
+def apt_install(pkgs):
+    pkgs = validate_packages(pkgs, allowed_packages())
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    lists = list(Path("/var/lib/apt/lists").glob("*_Packages*"))
+    if not lists or time.time() - max(f.stat().st_mtime for f in lists) > 86400:
+        emit({"type": "stage", "message": "Updating the package lists"})
+        subprocess.run(["apt-get", "update", "-q"], env=env, capture_output=True)
+    r = subprocess.run(["apt-get", "install", "-y", "-q", *pkgs], env=env, capture_output=True, text=True)
+    if r.returncode == 0:
+        for p in pkgs:
+            emit({"type": "package", "name": p, "ok": True, "message": f"{p} installed"})
+        return 0
+    rc = 0
+    for p in pkgs:      # one failed: find out which, install the rest
+        rr = subprocess.run(["apt-get", "install", "-y", "-q", p], env=env, capture_output=True, text=True)
+        emit({"type": "package", "name": p, "ok": rr.returncode == 0,
+              "message": f"{p} installed" if rr.returncode == 0 else f"{p}: {(rr.stderr or rr.stdout).strip().splitlines()[-1:]}"})
+        rc |= rr.returncode != 0
+    return rc
+
+
+def rule_args():
+    return [["ip", "saddr", "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }"],
+            ["ip6", "saddr", "{ fe80::/10, fc00::/7 }"]]
+
+
+def nft(*args, **kw):
+    return subprocess.run(["nft", *args], capture_output=True, text=True, **kw)
+
+
+def handles(listing):
+    return [int(m.group(1)) for line in listing.splitlines() if f'comment "{COMMENT}"' in line
+            for m in [re.search(r"# handle (\d+)", line)] if m]
+
+
+def close_port():
+    out = nft("-a", "list", "chain", "inet", "riven", "input").stdout
+    for h in handles(out):
+        nft("delete", "rule", "inet", "riven", "input", "handle", str(h))
+
+
+def check_caller(pid):
+    caller = int(os.environ.get("PKEXEC_UID", "-1"))
+    st = os.stat(f"/proc/{pid}")
+    cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+    if st.st_uid != caller or b"riven-move" not in cmd:
+        raise ValueError("that process is not your RIVEN Move")
+
+
+def portguard(port, pid):
+    if port != PORT:
+        raise ValueError(f"RIVEN Move only uses port {PORT}")
+    check_caller(pid)
+    if nft("list", "chain", "inet", "riven", "input").returncode != 0:
+        emit({"type": "open", "message": "the RIVEN firewall is off"})
+        return 0
+    close_port()
+    for src in rule_args():
+        r = nft("add", "rule", "inet", "riven", "input", *src, "tcp", "dport", str(port), "accept", "comment", f'"{COMMENT}"')
+        if r.returncode != 0:
+            close_port()
+            raise ValueError("could not open the port: " + r.stderr.strip()[:160])
+    stop = []
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(s, lambda *_: stop.append(1))
+    emit({"type": "open", "message": f"devices on your home network can reach port {port} while RIVEN Move is receiving"})
+    t0 = time.monotonic()
+    try:
+        while not stop and Path(f"/proc/{pid}").exists() and time.monotonic() - t0 < 6 * 3600:
+            time.sleep(2)
+    finally:
+        close_port()
+    return 0
+
+
+def link_options(uid, gid):
+    # ntfs3 (in RIVEN's kernel): read-only, owned by the user, nothing executable; x-systemd.automount mounts it on
+    # first use, nofail + a short device timeout keep boot and Files quick when the disk is gone.
+    return (f"ro,nofail,x-systemd.automount,x-systemd.idle-timeout=10min,x-systemd.device-timeout=10s,"
+            f"uid={int(uid)},gid={int(gid)},dmask=022,fmask=133")
+
+
+def fstab_with_link(text, uuid, uid, gid):
+    """-> (new fstab text, mountpoint). Idempotent: a line already there for that partition is kept as it is."""
+    if not re.fullmatch(r"[0-9A-Fa-f]{8,16}|[0-9A-Fa-f-]{36}", uuid or ""):
+        raise ValueError("that partition has no usable id")
+    used = {}
+    for line in text.splitlines():
+        f = line.split()
+        if len(f) >= 2 and not f[0].startswith("#"):
+            used[f[1]] = f[0]
+            if f[0] == f"UUID={uuid}" and f[1].startswith(LINK_BASE):
+                return text, f[1]
+    mp = LINK_BASE if LINK_BASE not in used else f"{LINK_BASE}-{uuid[:8].lower()}"
+    if mp in used:
+        raise ValueError(f"{mp} is already used in /etc/fstab")
+    line = f"UUID={uuid} {mp} ntfs3 {link_options(uid, gid)} 0 0"
+    return (text.rstrip("\n") + "\n" if text.strip() else "") + LINK_MARK + "\n" + line + "\n", mp
+
+
+def link_mount(device):
+    """Windows partition (NTFS, fixed disk) -> read-only for good at /mnt/windows (fstab + systemd automount)."""
+    if not re.fullmatch(r"/dev/[A-Za-z0-9/_-]+", device or ""):
+        raise ValueError("not a device name")
+    if not stat.S_ISBLK(os.stat(device).st_mode):
+        raise ValueError("not a disk partition")
+    info = json.loads(subprocess.run(["lsblk", "-J", "-d", "-o", "FSTYPE,UUID,HOTPLUG,TYPE", device],
+                                     capture_output=True, text=True, check=True).stdout)["blockdevices"][0]
+    if (info.get("fstype") or "") != "ntfs" or info.get("type") != "part":
+        raise ValueError("only a Windows (NTFS) partition can be linked")
+    if info.get("hotplug") in (True, "1", 1):
+        raise ValueError("a USB drive can't be linked (it isn't always there): copy from it instead")
+    caller = os.environ.get("PKEXEC_UID")
+    if not caller or not caller.isdigit():
+        raise ValueError("run this through pkexec")
+    user = pwd.getpwuid(int(caller))
+    text = FSTAB.read_text() if FSTAB.exists() else ""
+    new, mp = fstab_with_link(text, info.get("uuid") or "", user.pw_uid, user.pw_gid)
+    if new != text:
+        backup = FSTAB.with_name("fstab.before-riven-move")
+        if not backup.exists() and text:
+            backup.write_text(text)
+        tmp = FSTAB.with_name(".fstab.riven-move.tmp")
+        tmp.write_text(new)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, FSTAB)
+    os.makedirs(mp, exist_ok=True)
+    subprocess.run(["systemctl", "daemon-reload"], capture_output=True)
+    unit = subprocess.run(["systemd-escape", "--path", "--suffix=automount", mp], capture_output=True, text=True).stdout.strip()
+    if unit:
+        subprocess.run(["systemctl", "start", unit], capture_output=True)
+    emit({"type": "link-mount", "mountpoint": mp, "message": f"Windows is reachable read-only at {mp}"})
+    return 0
+
+
+def main(argv=None):
+    global JSON
+    ap = argparse.ArgumentParser(prog="riven-move-root")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("apt-install").add_argument("packages", nargs="+")
+    g = sub.add_parser("portguard"); g.add_argument("port", type=int); g.add_argument("pid", type=int)
+    sub.add_parser("link-mount").add_argument("device")
+    args = ap.parse_args(argv)
+    JSON = args.json
+    if os.geteuid() != 0:
+        emit({"type": "error", "message": "riven-move-root runs as administrator (through pkexec)"})
+        return 1
+    try:
+        if args.cmd == "apt-install":
+            return apt_install(args.packages)
+        if args.cmd == "link-mount":
+            return link_mount(args.device)
+        return portguard(args.port, args.pid)
+    except (ValueError, OSError, subprocess.CalledProcessError, KeyError, IndexError) as e:
+        emit({"type": "error", "message": str(e)})
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

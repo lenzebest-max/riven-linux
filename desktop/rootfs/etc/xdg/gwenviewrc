@@ -1,0 +1,16 @@
+# RIVEN defaults for Photos (Gwenview). The account's own ~/.config/gwenviewrc wins over these.
+# Dark background behind photos, a film strip of the folder's photos, mouse wheel zooms (as in Photos on Windows),
+# arrow keys / Space go to the next photo.
+[General]
+# DocumentView::Dark
+BackgroundColorMode=3
+ThumbnailBarIsVisible=true
+UrlNavigatorIsEditable=false
+
+[ImageView]
+# MouseWheelBehavior::Zoom
+MouseWheelBehavior=2
+EnlargeSmallerImages=false
+
+[ThumbnailView]
+ThumbnailSize=160

@@ -1,0 +1,13 @@
+# RIVEN defaults for the Snipping Tool (Spectacle). The account's own ~/.config/spectaclerc wins over these.
+# Win+Shift+S and Print snip an area (RIVEN Shell owns those keys, see /usr/share/riven/shortcuts/kwin-windows.ini);
+# every snip is copied to the clipboard and saved to Pictures/Screenshots, like on Windows. Opening the app from the
+# start menu shows its window without taking a shot.
+[General]
+launchAction=DoNotTakeScreenshot
+clipboardGroup=PostScreenshotCopyImage
+autoSaveImage=true
+useReleaseToCapture=true
+showCaptureInstructions=true
+
+[GuiConfig]
+includePointer=false

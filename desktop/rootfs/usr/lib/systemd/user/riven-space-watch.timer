@@ -1,0 +1,8 @@
+[Unit]
+Description=RIVEN: check free disk space every 10 minutes
+PartOf=riven-session.target
+
+[Timer]
+OnActiveSec=2min
+OnUnitInactiveSec=10min
+AccuracySec=1min

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Control Center (preload)
+Comment=Loads the Control Center in the background so it opens instantly
+# Waits until the desktop is up and the processors are mostly idle (at least 5 s, at most 60 s
+# after the session's autostart, which itself starts after the shell's first frame), instead of a
+# fixed 8 s that could land in the middle of the sign-in. Normal priority on purpose: this
+# instance becomes the visible Control Center when it is opened.
+Exec=/usr/lib/riven/riven-settle 5 60 riven-control --background
+NoDisplay=true
+X-KDE-autostart-phase=2

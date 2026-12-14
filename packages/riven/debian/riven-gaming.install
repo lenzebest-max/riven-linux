@@ -1,0 +1,6 @@
+usr/lib/riven/riven-games
+usr/lib/udev/rules.d/60-riven-ntsync.rules
+usr/share/polkit-1/actions/org.riven.games.policy
+usr/share/applications/org.riven.games.desktop
+usr/lib/riven/riven-run-windows
+usr/share/applications/org.riven.windows-apps.desktop

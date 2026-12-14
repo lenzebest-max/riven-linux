@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kdeconnect.app presented as "Phone Link" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Phone Link
+GenericName=Phone link
+Comment=Connect your phone: notifications, texts, files
+Icon=riven-phone
+Exec=kdeconnect-app
+TryExec=kdeconnect-app
+Terminal=false
+Categories=Qt;KDE;Network;
+Keywords=phone;android;iphone;sms;sync;kde connect;kdeconnect;
+StartupNotify=true
+StartupWMClass=org.kde.kdeconnect.app
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kdeconnect.app

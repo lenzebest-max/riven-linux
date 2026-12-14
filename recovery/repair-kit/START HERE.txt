@@ -1,0 +1,31 @@
+RIVEN Repair - how to start it
+==============================
+
+In RIVEN:
+
+1. Open File Explorer.
+2. On the left, under "Devices", click the Windows drive (the big one, about 2 TB).
+3. Open the folder "RivenRepair".
+4. Double-click "Repair RIVEN".
+   A terminal window opens, then a few windows ask you to confirm.
+   Type your RIVEN password when asked (once).
+
+If double-clicking does not start it:
+
+   In the "RivenRepair" folder, right-click an empty spot and choose
+   "Open Terminal Here" (or press Shift+F4). Type this and press Enter:
+
+       bash repair.sh
+
+   (From any terminal this also works:  bash /media/len/*/RivenRepair/repair.sh
+    and after the repair, once the Windows drive opens at /mnt/windows:
+                                       bash /mnt/windows/RivenRepair/repair.sh )
+
+What it does (you are asked before anything is removed):
+  - removes the RIVEN copies of your Windows files that are exactly the same as on Windows
+    (the originals stay on Windows; nothing that differs or exists only on RIVEN is touched)
+  - adds "Windows Desktop", "Windows Documents", ... to your home folder and File Explorer
+  - installs VLC and Flameshot from this folder (no internet needed)
+  - writes a report into RivenRepair\reports (readable from Windows)
+
+Undo: the report names a backup folder with an undo script (sudo bash /var/backups/riven-repair-.../rollback.sh).

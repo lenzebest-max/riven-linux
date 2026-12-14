@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Music
+GenericName=Music player
+Comment=Your music library with album covers and lyrics that scroll along
+Exec=riven-music
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;Player;
+Keywords=music;songs;player;lyrics;album;mp3;flac;

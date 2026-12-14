@@ -1,0 +1,10 @@
+#!/bin/sh
+# RIVEN Clock alarm: started by a systemd user timer (~/.config/systemd/user/riven-alarm-ID.timer).
+# Shows a notification and rings for up to a minute, or until the notification is dismissed.
+label="${1:-Alarm}"
+notify-send -u critical -a Clock -i alarm-symbolic -h string:desktop-entry:org.riven.clock "$label" "$(date +%H:%M)" &
+i=0
+while [ $i -lt 12 ]; do
+  paplay /usr/share/sounds/riven/alarm.wav 2>/dev/null || pw-play /usr/share/sounds/riven/alarm.wav 2>/dev/null || sleep 2
+  i=$((i + 1)); sleep 3
+done

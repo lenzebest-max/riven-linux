@@ -1,0 +1,207 @@
+#!/usr/bin/python3
+"""riven-tools: install and remove RIVEN Security Toolkit groups.
+
+  riven-tools list [--json]                 groups, tools and what is installed
+  riven-tools install GROUP|PACKAGE ...     (administrator, via pkexec)
+  riven-tools remove GROUP|PACKAGE ...      (administrator, via pkexec)
+
+Only package names listed in /usr/share/riven/security/toolkit.json are accepted, so the
+administrator prompt can never be used to install anything else. Packages come from the
+official Debian archive with apt's signature checks.
+
+Remove only takes away packages that riven-tools installed itself (recorded in
+/var/lib/riven/tools-installed.json), never the protected ones RIVEN depends on, and refuses
+when apt would take anything else with them.
+"""
+import argparse, fnmatch, json, os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+KIT = Path(os.environ.get("RIVEN_TOOLKIT", "/usr/share/riven/security/toolkit.json"))
+STATE = Path(os.environ.get("RIVEN_TOOLS_STATE", "/var/lib/riven/tools-installed.json"))
+# Needed by riven-scan, compilers/DKMS (binutils) or shipped with the image: never removed here.
+PROTECTED = ("binutils", "binutils-*", "yara", "rkhunter", "chkrootkit", "lynis", "clamav*",
+             "libclamav*", "riven-*", "linux-image-*", "linux-headers-*", "nvidia*", "dkms",
+             "gcc", "gcc-*", "make", "python3", "python3-*", "perl", "perl-*", "systemd*", "sudo",
+             "network-manager*", "kwin*", "sddm*", "plasma-*", "firmware-*")
+
+
+class ToolsError(Exception):
+    pass
+
+
+def load_kit(path=KIT):
+    return json.loads(Path(path).read_text())
+
+
+def resolve(kit, names):
+    groups = {g["id"]: [t["pkg"] for t in g["tools"]] for g in kit["groups"]}
+    allowed = {p for ps in groups.values() for p in ps}
+    out = set()
+    for n in names:
+        if n in groups:
+            out.update(groups[n])
+        elif n in allowed:
+            out.add(n)
+        else:
+            raise ToolsError(f"'{n}' is not part of the RIVEN Security Toolkit")
+    if not out:
+        raise ToolsError("nothing to do")
+    return sorted(out)
+
+
+def installed_packages(pkgs):
+    p = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Status}\n", *pkgs],
+                       capture_output=True, text=True)
+    return {l.split()[0] for l in p.stdout.splitlines() if l.endswith(" installed")}
+
+
+def status(kit, installed=installed_packages):
+    pkgs = [t["pkg"] for g in kit["groups"] for t in g["tools"]]
+    have = installed(pkgs)
+    out = []
+    for g in kit["groups"]:
+        tools = [dict(t, installed=t["pkg"] in have) for t in g["tools"]]
+        out.append(dict({k: v for k, v in g.items() if k != "tools"}, tools=tools,
+                        installedCount=sum(t["installed"] for t in tools)))
+    return out
+
+
+def apt_command(action, pkgs):
+    for p in pkgs:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9+.\-]+", p):
+            raise ToolsError(f"invalid package name {p!r}")
+    if action == "install":
+        return ["apt-get", "install", "-y", "--no-install-recommends", *pkgs]
+    if action == "simulate-remove":
+        return ["apt-get", "-s", "remove", *pkgs]
+    return ["apt-get", "remove", "-y", *pkgs]
+
+
+def is_protected(pkg):
+    return any(fnmatch.fnmatchcase(pkg, pat) for pat in PROTECTED)
+
+
+def load_state(path=None):
+    path = Path(path or STATE)
+    try:
+        data = json.loads(path.read_text())
+        return {p for p in data.get("packages", []) if isinstance(p, str)}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def save_state(pkgs, path=None):
+    path = Path(path or STATE)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".tools-")
+    with os.fdopen(fd, "w") as f:
+        json.dump({"packages": sorted(pkgs)}, f, indent=1)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def simulated_removals(output):
+    """Package names apt-get -s remove would remove."""
+    out = set()
+    for line in output.splitlines():
+        m = re.match(r"Remv (\S+)", line)
+        if m:
+            out.add(m.group(1).split(":")[0])
+    return out
+
+
+def plan_remove(pkgs, recorded, simulate):
+    """(to_remove, kept) or ToolsError. simulate(pkgs) -> apt-get -s output."""
+    kept = sorted(p for p in pkgs if is_protected(p) or p not in recorded)
+    todo = [p for p in pkgs if p not in kept]
+    if not todo:
+        raise ToolsError("nothing to remove: these tools came with RIVEN or are needed by it ("
+                         + ", ".join(kept) + ")")
+    removed = simulated_removals(simulate(todo))
+    extra = sorted(removed - set(todo))
+    bad = sorted(p for p in removed if is_protected(p))
+    if extra or bad:
+        raise ToolsError("removing would also take away other packages: " + ", ".join(sorted(set(extra) | set(bad))))
+    return todo, kept
+
+
+def emit(obj):
+    print(json.dumps(obj), flush=True)
+
+
+def run_apt(cmd, env, as_json):
+    if not as_json:
+        return subprocess.run(cmd, env=env).returncode
+    cmd = [cmd[0], "-o", "APT::Status-Fd=1", *cmd[1:]]
+    p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, text=True, errors="replace")
+    for line in p.stdout:
+        line = line.rstrip("\n")
+        if line.startswith(("pmstatus:", "dlstatus:")):
+            parts = line.split(":", 3)
+            try:
+                pct = float(parts[2])
+            except (IndexError, ValueError):
+                pct = None
+            emit(dict(type="progress", percent=pct, text=parts[3] if len(parts) > 3 else ""))
+        elif line.strip():
+            emit(dict(type="log", line=line))
+    return p.wait()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="riven-tools")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list")
+    for c in ("install", "remove"):
+        sub.add_parser(c).add_argument("names", nargs="+")
+    a = ap.parse_args(argv)
+    try:
+        kit = load_kit()
+        if a.cmd == "list":
+            st = status(kit)
+            if a.json:
+                print(json.dumps(dict(note=kit.get("note", ""), groups=st)))
+            else:
+                for g in st:
+                    print(f"{g['name']} ({g['installedCount']}/{len(g['tools'])})")
+                    for t in g["tools"]:
+                        print(f"  [{'x' if t['installed'] else ' '}] {t['name']:24} {t['desc']}")
+            return 0
+        pkgs = resolve(kit, a.names)
+        if os.geteuid() != 0:
+            raise ToolsError("installing needs administrator rights: pkexec riven-tools " + a.cmd + " ...")
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C.UTF-8")
+        recorded = load_state()
+        kept = []
+        if a.cmd == "install":
+            before = installed_packages(pkgs)
+            run_apt(["apt-get", "update", "-q"], env, a.json)
+            rc = run_apt(apt_command("install", pkgs), env, a.json)
+            new = installed_packages(pkgs) - before
+            if new:
+                save_state(recorded | new)
+        else:
+            def simulate(todo):
+                p = subprocess.run(apt_command("simulate-remove", todo), env=env, capture_output=True, text=True)
+                if p.returncode != 0:
+                    raise ToolsError("apt could not plan the removal: " + (p.stderr.strip().splitlines() or ["?"])[-1])
+                return p.stdout
+            pkgs, kept = plan_remove(pkgs, recorded, simulate)
+            rc = run_apt(apt_command("remove", pkgs), env, a.json)
+            gone = set(pkgs) - installed_packages(pkgs)
+            if gone:
+                save_state(recorded - gone)
+        if a.json:
+            emit(dict(type="done", ok=rc == 0, packages=pkgs, kept=kept))
+        elif kept:
+            print("riven-tools: kept (came with RIVEN or needed by it): " + ", ".join(kept))
+        return rc
+    except ToolsError as e:
+        print(json.dumps(dict(type="error", message=str(e))) if a.json else f"riven-tools: {e}", file=sys.stderr if not a.json else sys.stdout)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

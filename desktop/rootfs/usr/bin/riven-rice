@@ -1,0 +1,98 @@
+#!/bin/bash
+# riven-rice: the tiled "Neon" terminal. Four outlined panes in one window: system info (fastfetch)
+# with a prompt, a live system monitor (btop), sound bars (cava) and a small animation (riven-ascii,
+# the Leviathan first); on ultrawide screens five panes in three columns.
+#   riven-rice          in a terminal: tile that terminal; from the app menu: open a full-screen one
+# Ctrl+Q closes it. It runs in its own tmux server ("tmux -L riven-rice"), so your own tmux setup
+# is neither used nor touched.
+set -u
+
+SHARE=${RIVEN_TERMINAL_SHARE:-/usr/share/riven/terminal}
+CONF=$SHARE/rice.tmux.conf
+FF_CONF=$SHARE/fastfetch.jsonc
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+
+# Each pane runs one of these, then stays open with a normal shell when its program ends.
+pane() {
+  case ${1:-} in
+    info)
+      if command -v fastfetch >/dev/null 2>&1; then
+        if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ]; then fastfetch
+        else fastfetch --config "$FF_CONF"; fi
+      fi ;;
+    monitor)
+      if command -v btop >/dev/null 2>&1; then btop; else top; fi ;;
+    audio)
+      # cava needs a running sound server; without one, show rain instead of an error.
+      local t0=$SECONDS
+      if command -v cava >/dev/null 2>&1; then cava 2>/dev/null; fi
+      [ $((SECONDS - t0)) -ge 3 ] || riven-ascii --no-box rain ;;
+    art)
+      riven-ascii --no-box leviathan --cycle 15 ;;
+    logo)
+      riven-ascii --no-box leviathan ;;
+    art2)
+      riven-ascii --no-box fan --cycle 12 ;;
+  esac
+  export RIVEN_SPLASH_SHOWN=1
+  exec "${SHELL:-/bin/bash}" -l
+}
+
+if [ "${1:-}" = pane ]; then
+  pane "${2:-}"
+  exit 0
+fi
+case ${1:-} in
+  -h|--help) sed -n '2,7p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+# Started from the app menu (no terminal): open a full-screen Konsole window that runs this again.
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  if command -v konsole >/dev/null 2>&1; then
+    exec konsole --separate --fullscreen --hide-tabbar -e "$SELF"
+  fi
+  echo "riven-rice: open it in a terminal window" >&2
+  exit 1
+fi
+
+if ! command -v tmux >/dev/null 2>&1; then
+  echo "riven-rice needs tmux. Install it with:  sudo apt install tmux" >&2
+  exit 1
+fi
+
+# RIVEN colours for btop and cava (first run only; never replaces your own settings).
+[ -x /usr/lib/riven/riven-terminal-seed ] && /usr/lib/riven/riven-terminal-seed >/dev/null 2>&1
+
+# Too small for four panes (btop alone needs 80 x 24): system info above an animation only.
+read -r rows cols < <(stty size 2>/dev/null) || true
+rows=${rows:-24} cols=${cols:-80}
+
+unset TMUX TMUX_PANE
+export RIVEN_SPLASH_SHOWN=1
+S="rice-$$"
+T=(tmux -L riven-rice -f "$CONF")
+# Ultrawide (21:9, 32:9): two halves would stretch every pane far wider than it is tall, so three
+# columns: system info over the Leviathan | the monitor | sound over an animation. A character cell is
+# about twice as tall as wide, so 16:9 full screen gives ~4 columns per row and 21:9 ~5.4.
+if [ "$cols" -ge 240 ] && [ "$rows" -ge 36 ] && [ $((cols * 10)) -ge $((rows * 46)) ]; then
+  exec "${T[@]}" new-session -s "$S" -x "$cols" -y "$rows" "$SELF pane info" \; \
+    set-option -p @label system \; \
+    split-window -h -l 70% "$SELF pane monitor" \; set-option -p @label monitor \; \
+    split-window -h -l 43% "$SELF pane audio" \; set-option -p @label sound \; \
+    split-window -v -l 45% "$SELF pane art2" \; set-option -p @label animation \; \
+    select-pane -t "$S:0.0" \; \
+    split-window -v -l 42% "$SELF pane logo" \; set-option -p @label riven \; \
+    select-pane -t "$S:0.0"
+elif [ "$cols" -ge 150 ] && [ "$rows" -ge 36 ]; then
+  exec "${T[@]}" new-session -s "$S" -x "$cols" -y "$rows" "$SELF pane info" \; \
+    set-option -p @label system \; \
+    split-window -h -l 56% "$SELF pane monitor" \; set-option -p @label monitor \; \
+    split-window -v -l 36% "$SELF pane audio" \; set-option -p @label sound \; \
+    split-window -h -l 45% "$SELF pane art" \; set-option -p @label animation \; \
+    select-pane -t "$S:0.0"
+else
+  exec "${T[@]}" new-session -s "$S" -x "$cols" -y "$rows" "$SELF pane info" \; \
+    set-option -p @label system \; \
+    split-window -v -l 35% "$SELF pane art" \; set-option -p @label animation \; \
+    select-pane -t "$S:0.0"
+fi

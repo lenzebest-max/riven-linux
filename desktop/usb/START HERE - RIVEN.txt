@@ -1,0 +1,37 @@
+RIVEN Linux - installer USB stick
+=================================
+
+This stick starts RIVEN (to try it, or to install it next to Windows).
+Your Windows stays as it is. After installing, you pick RIVEN or Windows
+every time the PC starts.
+
+IN WINDOWS, FIRST (2 minutes)
+  Double-click "Get ready for RIVEN (Windows).cmd" on this stick.
+  It checks space and BitLocker, turns off Windows Fast Startup (needed so
+  RIVEN can make room and read your files) and helps you export passwords
+  saved in Chrome or Edge. Nothing is deleted.
+
+START RIVEN FROM THE STICK
+  1. Restart the PC with the stick plugged in.
+  2. Press F8 while it starts (ASUS boards; other PCs: F12, F11 or Esc)
+     and pick "UEFI: <name of this stick>".
+  3. RIVEN starts from the stick. Nothing on your disk changes yet.
+
+INSTALL NEXT TO WINDOWS
+  1. Open "Install RIVEN" on the desktop.
+  2. Choose "Install alongside" and drag the divider: how much space for
+     RIVEN (40 GB minimum, 80 GB or more is comfortable).
+  3. When it is done, restart and take the stick out.
+
+EVERY START FROM NOW ON
+  A menu: "RIVEN" or "Windows Boot Manager". Arrow keys + Enter within
+  3 seconds; if you do nothing, RIVEN starts.
+
+BRING YOUR THINGS OVER
+  The first time RIVEN starts, Welcome says "Windows is on this computer"
+  and RIVEN Move brings your files, Firefox (passwords, bookmarks, tabs),
+  Chrome/Edge bookmarks and exported passwords, Thunderbird, fonts,
+  wallpaper and matching apps over in one click. Later: Control Center >
+  RIVEN Move.
+
+Sign-in: the account you create in the installer.

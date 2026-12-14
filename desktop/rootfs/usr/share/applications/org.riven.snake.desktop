@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.ksnakeduel presented as "Snake" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Snake
+GenericName=Arcade game
+Comment=Steer the snake and outlast your opponent
+Icon=riven-snake
+Exec=ksnakeduel
+TryExec=ksnakeduel
+Terminal=false
+Categories=Qt;KDE;Game;ArcadeGame;
+Keywords=snake;arcade;duel;ksnakeduel;
+StartupNotify=true
+StartupWMClass=org.kde.ksnakeduel
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.ksnakeduel

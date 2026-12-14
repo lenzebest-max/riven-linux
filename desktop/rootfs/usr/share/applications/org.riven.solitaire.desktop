@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kpat presented as "Solitaire" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Solitaire
+GenericName=Card games
+Comment=Klondike, Spider, FreeCell and more card games
+Icon=riven-solitaire
+Exec=kpat %u
+TryExec=kpat
+Terminal=false
+Categories=Qt;KDE;Game;CardGame;
+Keywords=solitaire;cards;card game;klondike;freecell;spider;patience;kpat;
+StartupNotify=true
+StartupWMClass=org.kde.kpat
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kpat

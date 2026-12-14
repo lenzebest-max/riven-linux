@@ -1,0 +1,7 @@
+[Unit]
+Description=RIVEN desktop session
+Documentation=file:///usr/lib/riven/riven-session-start
+# xdg-desktop-autostart.target (and graphical-session.target) refuse to be started by hand; they may
+# only come in as dependencies. riven-session-start starts this target at login and stops it at logout,
+# which runs the XDG autostart entries (Welcome, add-on sync, user autostart apps).
+Wants=graphical-session.target xdg-desktop-autostart.target

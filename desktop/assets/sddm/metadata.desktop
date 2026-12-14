@@ -1,0 +1,11 @@
+[SddmGreeterTheme]
+Name=RIVEN
+Description=RIVEN login screen
+Author=RIVEN Linux
+Type=sddm-theme
+Version=0.2
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=riven
+Theme-API=2.0
+QtVersion=6

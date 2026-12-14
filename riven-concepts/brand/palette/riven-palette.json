@@ -1,0 +1,21 @@
+{
+  "name": "RIVEN Midnight / Violet",
+  "version": "0.1-concept",
+  "core": {
+    "obsidian": { "hex": "#09090F", "use": "desktop, login, boot and wallpaper base" },
+    "graphite": { "hex": "#171722", "use": "windows, panels, menus" },
+    "royal-violet": { "hex": "#713BDE", "use": "fills: active states, primary buttons, selection, focus" },
+    "lavender": { "hex": "#A879FF", "use": "violet text, icons, thin lines, glows" },
+    "silver": { "hex": "#E8E5F0", "use": "text and icons" }
+  },
+  "derived": {
+    "surface": "#13131C", "surface-raised": "#1A1A26", "surface-hover": "#232332", "input": "#0E0E16",
+    "line": "rgba(232,229,240,0.08)", "line-strong": "rgba(232,229,240,0.14)",
+    "text-secondary": "#A9A6B8", "text-tertiary": "#75728A",
+    "accent-hi": "mix(accent, #FFFFFF, 28%)", "accent-lo": "mix(accent, #000000, 35%)"
+  },
+  "signals": { "ok": "#4FD1A1", "warn": "#E6C26A", "danger": "#FF6470", "info": "#7AA7FF" },
+  "accent-presets": { "royal-violet": "#713BDE", "lavender": "#A879FF", "iris": "#5B6CFF", "glacier": "#38BDD8", "jade": "#2FB98A", "ember": "#E3713A", "rose": "#E0517A", "silver": "#C9C5D6" },
+  "contrast": { "silver/obsidian": 15.98, "silver/graphite": 14.29, "lavender/graphite": 5.79, "white/royal-violet": 6.21, "royal-violet/graphite": 2.86 },
+  "rule": "Royal Violet for fills only; Lavender for violet-coloured text and icons on dark surfaces."
+}

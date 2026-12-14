@@ -1,0 +1,15 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: RIVEN Linux
+Source: https://example.invalid/riven
+
+Files: *
+Copyright: 2026 the RIVEN Linux project
+License: undecided
+ The licence for RIVEN's own code has not been chosen yet (DECISIONS.md, "Open items
+ needing the owner"). Until it is, all rights are reserved by the RIVEN project.
+
+Files: usr/share/fonts/truetype/space-grotesk/*
+Copyright: 2020 The Space Grotesk Project Authors
+License: OFL-1.1
+ SIL Open Font License 1.1; the full text is installed as
+ /usr/share/fonts/truetype/space-grotesk/OFL.txt.

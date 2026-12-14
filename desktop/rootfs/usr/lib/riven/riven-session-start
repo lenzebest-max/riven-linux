@@ -1,0 +1,79 @@
+#!/bin/sh
+# Runs inside KWin's session (WAYLAND_DISPLAY set). Publishes the environment to
+# D-Bus/systemd activation, then runs RIVEN Shell. Everything else starts once the shell
+# has drawn its first frame, so the desktop appears as early as possible:
+#   first frame  -> polkit agent
+#   + 1.5 s      -> riven-session.target (XDG autostart: add-on sync, Welcome, KDE Connect, ...;
+#                   graphical-session.target services), after the sign-in animation
+# (at the latest 10 s after the shell started, if it never reports a frame). Nothing before the
+# shell may wait (sleep, network, starting units): .superpowers/tools/boot-units-check.sh checks that.
+# The shell exits 0 when the user signs out; any other exit is a crash and the shell is
+# restarted (at most 5 times a minute) instead of dropping the session.
+# Timeline (seconds since boot) for boot-time measurements: ~/.local/state/riven/session-timing.log
+# (.superpowers/tools/vm-boot-timing.sh).
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/riven"
+mkdir -p "$LOG"
+# One session per login, ever: a second start (e.g. a stray re-run) exits at once.
+# (fd 9 holds the lock; it is closed for every program started below, so a leftover child cannot
+# keep the lock and block the next sign-in.)
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/riven-session.lock"
+flock -n 9 || { echo "riven-session-start: already running" >>"$LOG/shell.log"; exit 0; }
+TIMING="$LOG/session-timing.log"
+mark() { read -r up _ </proc/uptime; echo "$up $*" >>"$TIMING"; }
+: >"$TIMING"; mark "session start (KWin ready)"
+
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP \
+  XDG_SESSION_TYPE XDG_SESSION_DESKTOP DESKTOP_SESSION KDE_SESSION_VERSION QT_QPA_PLATFORMTHEME \
+  MOZ_ENABLE_WAYLAND XCURSOR_THEME XCURSOR_SIZE XDG_DATA_DIRS 2>/dev/null 9>&-
+# Your folders (Pictures, Music, ...): made before the shell starts only at an account's first
+# sign-in, when the shell needs them; afterwards the re-check (after a language change) runs beside it.
+if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs" ]; then
+  xdg-user-dirs-update >/dev/null 2>&1 9>&- &
+else
+  xdg-user-dirs-update >/dev/null 2>&1 9>&-
+fi
+# App defaults that live in the home folder (File Explorer places and layout, GTK colours, Store apps' theme
+# access, VLC's first start), once per account and seed version, beside the shell; needs the folders above.
+# /etc/xdg holds the rest.
+if [ ! -e "$LOG/apps-v2" ] && [ -x /usr/lib/riven/riven-app-seed ]; then
+  /usr/lib/riven/riven-app-seed >>"$LOG/app-seed.log" 2>&1 9>&- &
+fi
+mark "environment published"
+
+# After the shell's first frame (its "riven-shell: scene graph" or "riven-shell: first frame" log line): polkit agent, then
+# the session target. Runs beside the shell; killed at sign-out if still waiting.
+shell_lines=$(wc -l 2>/dev/null <"$LOG/shell.log" || echo 0)
+(
+  i=0
+  while [ $i -lt 100 ]; do
+    tail -n "+$((shell_lines + 1))" "$LOG/shell.log" 2>/dev/null | grep -q -E 'riven-shell: (scene graph|first frame)' && break
+    sleep 0.1; i=$((i + 1))
+  done
+  if [ $i -lt 100 ]; then mark "shell first frame"; else mark "shell first frame not seen within 10 s"; fi
+  for agent in /usr/lib/x86_64-linux-gnu/libexec/polkit-kde-authentication-agent-1 /usr/libexec/polkit-kde-authentication-agent-1; do
+    [ -x "$agent" ] && { "$agent" >"$LOG/polkit-agent.log" 2>&1 & break; }
+  done
+  [ $i -lt 100 ] && sleep 1.5
+  # Autostart entries (XDG autostart spec) are handled by systemd's xdg-autostart generator; its target
+  # refuses a manual start, so riven-session.target pulls it in (fixed 2026-12-06: nothing autostarted before).
+  mark "session target starting"
+  systemctl --user start riven-session.target 2>/dev/null
+  mark "session target started"
+) 9>&- &
+after_frame=$!
+
+mark "shell starting"
+starts=0; window_start=$(date +%s)
+while :; do
+  riven-shell >>"$LOG/shell.log" 2>&1 9>&-
+  rc=$?
+  [ "$rc" -eq 0 ] && break
+  now=$(date +%s)
+  if [ $((now - window_start)) -gt 60 ]; then starts=0; window_start=$now; fi
+  starts=$((starts + 1))
+  echo "riven-session: shell exited with $rc (restart $starts)" >>"$LOG/shell.log"
+  [ "$starts" -ge 5 ] && { echo "riven-session: shell keeps crashing; giving up" >>"$LOG/shell.log"; break; }
+  sleep 1
+done
+kill "$after_frame" 2>/dev/null
+systemctl --user stop riven-session.target xdg-desktop-autostart.target graphical-session.target 2>/dev/null

@@ -1,0 +1,904 @@
+#!/usr/bin/python3
+"""riven-wifi: join a Wi-Fi network through NetworkManager and say in plain words why it failed.
+
+  riven-wifi connect <SSID>      the password comes on standard input (first line; empty = none,
+                                 which joins with the saved profile if there is one)
+  riven-wifi forget <NAME>       removes every saved Wi-Fi profile for that network name
+
+Used by the RIVEN Shell (Quick Settings, Control Center > Network). The password only travels over
+stdin and NetworkManager's D-Bus API, never on a command line, and is never printed or logged.
+Success: one line on stdout ("Connected" / "Forgotten"), exit 0. Failure: one plain-English line on
+stderr, exit 1.
+
+What it adds to `nmcli --ask device wifi connect` (which could end with no message at all when
+NetworkManager asked for the password a second time):
+  * while joining it is NetworkManager's "secret agent" for the profile it is joining (and only
+    that one): when a WPA handshake fails, NetworkManager asks for the password again, and
+    riven-wifi hands it the typed password up to two more times, so a dropped handshake is
+    retried instead of ending as "no secrets" (which RIVEN used to call a wrong password)
+  * the adapter that hears the network best is used first; if joining fails there, the other
+    Wi-Fi adapter that also hears the network is tried before giving up (a PC may have two)
+  * "wrong password" is only said when the router refused the key at least twice while the
+    adapter heard it well (35 % or more); otherwise the message says the secure handshake failed
+    and how well which adapter hears the router (e.g. an on-board card with no antennas at 11 %)
+  * a WPA2/WPA3 or WPA3 network is tried in every mode the router advertises (WPA2-PSK with
+    optional/required protected management frames, then WPA3-SAE)
+  * Wi-Fi power saving is switched off for the join: Realtek cards (rtw88/rtw89) drop the
+    handshake when the adapter sleeps in the middle of it
+  * if joining fails before the password is even checked, it tries again with the adapter's
+    real hardware address (some Realtek drivers and some routers reject the private one)
+  * a hidden network is joined by name even when a scan cannot see it
+  * a full disk is reported as such: NetworkManager cannot save a profile then, and only says
+    "settings plugin does not support adding connections"
+  * a profile made for a failed attempt is removed again, so a wrong password is never kept;
+    a saved profile is only replaced once the new password has worked.  New profiles are
+    system profiles (every account, joined automatically at boot, password readable by root only)
+  * on a PC with two or more Wi-Fi adapters the saved profile is bound to the adapter it worked
+    on, so at boot NetworkManager doesn't try (and, after a failed handshake, block) it on the
+    weaker one; joining a saved network on another adapter moves the binding there once it works
+"""
+import sys; sys.dont_write_bytecode = True
+import os
+import re
+import time
+import uuid as uuidlib
+
+NM = "org.freedesktop.NetworkManager"
+NM_PATH = "/org/freedesktop/NetworkManager"
+SETTINGS_PATH = "/org/freedesktop/NetworkManager/Settings"
+AGENT_MANAGER_PATH = NM_PATH + "/AgentManager"
+AGENT_PATH = NM_PATH + "/SecretAgent"                 # where NetworkManager calls a secret agent
+SECRET_AGENT = NM + ".SecretAgent"
+WPA = "fi.w1.wpa_supplicant1"
+WPA_PATH = "/fi/w1/wpa_supplicant1"
+PROPS = "org.freedesktop.DBus.Properties"
+DEV_WIFI = 2
+ST_UNAVAILABLE, ST_CONFIG, ST_NEED_AUTH, ST_ACTIVATED, ST_FAILED = 20, 50, 60, 100, 120
+AC_ACTIVATED, AC_DEACTIVATED = 2, 4
+AP_PRIVACY = 0x1
+SEC_PSK, SEC_8021X, SEC_SAE, SEC_OWE, SEC_OWE_TM = 0x100, 0x200, 0x400, 0x800, 0x1000
+WSEC = "802-11-wireless-security"
+GS_REQUEST_NEW = 0x2            # NM_SECRET_AGENT_GET_SECRETS_FLAG_REQUEST_NEW: "the last ones failed"
+MAX_REASKS = 2                  # times the typed password is handed back after a failed handshake
+USABLE_SIGNAL = 35              # % below which a failed handshake is not blamed on the password
+CONN_DIR = "/etc/NetworkManager/system-connections"
+DISK_LOW_BYTES = 16 << 20       # less free than this: NetworkManager can't save a profile
+DISK_TIGHT_BYTES = 512 << 20    # btrfs can refuse writes well before it shows 0 bytes free
+MIN_ATTEMPT_S = 15              # don't start an attempt with less time than this left
+# Settings.Connection.Update2 flags
+UPDATE_TO_DISK, UPDATE_IN_MEMORY, UPDATE_NO_REAPPLY = 0x1, 0x2, 0x40
+
+
+def _env_int(name, default, lo, hi):
+    try:
+        v = int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+    return v if lo <= v <= hi else default
+
+
+TIMEOUT_S = _env_int("RIVEN_WIFI_TIMEOUT", 30, 5, 600)       # one handshake round
+DEADLINE_S = _env_int("RIVEN_WIFI_DEADLINE", 240, 30, 3600)  # the whole job (the shell waits 300 s)
+
+# NetworkManager's device state reasons (NMDeviceStateReason) that a person can act on.
+DHCP = "the network didn't give this PC an address. Restart the router or try again."
+HANDSHAKE = "the secure handshake with the router failed."
+REASONS = {
+    4: "the Wi-Fi adapter couldn't be set up for this network.",
+    5: DHCP, 6: DHCP, 15: DHCP, 16: DHCP, 17: DHCP,
+    # 7 = NO_SECRETS: NetworkManager asked for the password again after a failed handshake.
+    # That happens for a wrong password, but just as much for a weak signal or a driver hiccup.
+    7: HANDSHAKE,
+    8: "the router ended the connection while joining. Try again, or move closer to the router.",
+    9: "this network's security type isn't supported by the Wi-Fi adapter.",
+    10: "joining failed in the Wi-Fi adapter. Try again, or move closer to the router.",
+    11: "the router didn't answer in time. Move closer to the router or try again.",
+    35: "the Wi-Fi adapter's firmware is missing.",
+    36: "the Wi-Fi adapter was removed.",
+    37: "the computer is going to sleep.",
+    53: "the network is out of range now.",
+    64: "another device on the network already uses this PC's address.",
+}
+# Failures that happen before the password is checked: worth one more try with the real MAC address.
+RETRY_REAL_MAC = {8, 10, 11, 53}
+# Said after a refusal that could still be the router's fault, not the person's typing.
+WRONG_PASSWORD_HINT = ("If you are sure the password is right, restart the router and try again: some "
+                       "routers only accept their own WPA2/WPA3 mode, and a few stop accepting new devices "
+                       "until they are restarted.")
+DISK_FULL = ("RIVEN can't save this network because the disk is full. Free some space "
+             "(Settings > Storage) and try again.")
+SAVE_FAILED = ("NetworkManager couldn't save this network (its settings folder can't be written). "
+               "Check the free space in Settings > Storage, restart the PC and try again.")
+
+
+def reason_text(code):
+    return REASONS.get(int(code), "NetworkManager stopped the connection (reason %d)." % int(code))
+
+
+def security(flags, wpa, rsn):
+    """Key management for a new profile from the access point's flags: (key_mgmt, needs_password) or
+    (None, message) when RIVEN can't join it here."""
+    both = int(wpa) | int(rsn)
+    if both & SEC_8021X and not both & (SEC_PSK | SEC_SAE):
+        return None, ("this network needs a user name as well as a password (work or school Wi-Fi). "
+                      "RIVEN can't set that up here yet.")
+    if both & SEC_PSK:
+        return "wpa-psk", True                        # WPA2, and WPA2/WPA3 mixed
+    if both & SEC_SAE:
+        return "sae", True                            # WPA3 only
+    if both & (SEC_OWE | SEC_OWE_TM):
+        return "owe", False                           # "Enhanced Open": encrypted, no password
+    if int(flags) & AP_PRIVACY:
+        return "wep", True
+    return "", False                                  # open network
+
+
+def security_attempts(flags, wpa, rsn):
+    """Every way this access point might accept us, best first: [(key_mgmt, pmf)], or (None, message).
+
+    pmf is NetworkManager's 802-11-wireless-security.pmf: 0 = driver default, 2 = required,
+    3 = optional.  A WPA2/WPA3 "transition" router advertises both PSK and SAE; trying only
+    wpa-psk made a correct password look wrong on routers that insist on WPA3/PMF.
+    """
+    both = int(wpa) | int(rsn)
+    if both & SEC_8021X and not both & (SEC_PSK | SEC_SAE):
+        return None, ("this network needs a user name as well as a password (work or school Wi-Fi). "
+                      "RIVEN can't set that up here yet.")
+    out = []
+    if both & SEC_PSK:
+        out.append(("wpa-psk", 3))                    # WPA2, PMF where the router offers it
+    if both & SEC_SAE:
+        out.append(("sae", 2))                        # WPA3, PMF is mandatory
+    if both & SEC_PSK:
+        out.append(("wpa-psk", 2))                    # WPA2 router that requires PMF
+    if out:
+        return out, None
+    if both & (SEC_OWE | SEC_OWE_TM):
+        return [("owe", 2)], None                     # "Enhanced Open": encrypted, no password
+    if int(flags) & AP_PRIVACY:
+        return [("wep", 0)], None
+    return [("", 0)], None                            # open network
+
+
+HIDDEN_ATTEMPTS = [("wpa-psk", 3), ("sae", 2), ("wpa-psk", 2)]
+
+
+def check_password(key_mgmt, pw):
+    """None when the password can be right for this security type, otherwise what is wrong with it."""
+    if key_mgmt == "wpa-psk":
+        if len(pw) == 64 and all(c in "0123456789abcdefABCDEF" for c in pw):
+            return None
+        if not 8 <= len(pw) <= 63:
+            return "Wi-Fi passwords are 8 to 63 characters long; this one has %d." % len(pw)
+    if key_mgmt in ("sae", "wep") and not pw:
+        return "this network needs a password."
+    return None
+
+
+def wireless_security(key_mgmt, pw, uint=int, pmf=0):
+    """The 802-11-wireless-security setting. The key is system-owned (flags 0): NetworkManager keeps it
+    in the root-only profile file, so the network comes back at boot before anyone logs in."""
+    if key_mgmt == "wep":
+        hexkey = len(pw) in (10, 26) and all(c in "0123456789abcdefABCDEF" for c in pw)
+        return {"key-mgmt": "none", "wep-key0": pw, "wep-key-flags": uint(0),
+                "wep-key-type": uint(1 if hexkey or len(pw) in (5, 13) else 2)}
+    out = {"key-mgmt": key_mgmt}
+    if key_mgmt in ("wpa-psk", "sae"):
+        out["psk"] = pw
+        out["psk-flags"] = uint(0)
+        if pmf:
+            out["pmf"] = uint(pmf)
+    return out
+
+
+class Plain:
+    """Stand-ins for dbus-python's typed values (tests, and anything that only reads the settings)."""
+    ByteArray, UInt32, String, Boolean = bytes, int, str, bool
+
+    @staticmethod
+    def Dictionary(d, signature=None):
+        return dict(d)
+
+    @staticmethod
+    def Array(a, signature=None):
+        return list(a)
+
+
+def profile_settings(ssid, key_mgmt, pw, pmf, permanent, hidden, uid, T=Plain, ifname=""):
+    """A new NetworkManager profile for this network.
+
+    connection.permissions stays empty (a system profile, not one tied to the account that made it)
+    and autoconnect is on, so NetworkManager joins it again by itself after a restart.  On a PC with
+    two or more Wi-Fi adapters the profile is bound to the adapter it is joined with (ifname):
+    otherwise NetworkManager may autoconnect at boot on the weaker card, fail the handshake, and then
+    block the profile ("no secrets": no secret agent runs before anyone logs in)."""
+    wireless = {"ssid": T.ByteArray(ssid.encode("utf-8")), "mode": "infrastructure",
+                # Realtek cards drop the handshake when the adapter sleeps mid-join.
+                "powersave": T.UInt32(2)}
+    if hidden:
+        wireless["hidden"] = T.Boolean(True)
+    if permanent:
+        wireless["assigned-mac-address"] = T.String("permanent")
+    conn = {"id": T.String(ssid), "uuid": T.String(uid), "type": "802-11-wireless",
+            "autoconnect": T.Boolean(True), "permissions": T.Array([], signature="s")}
+    if ifname:
+        conn["interface-name"] = T.String(ifname)
+    s = {"connection": T.Dictionary(conn, signature="sv"),
+         "802-11-wireless": T.Dictionary(wireless, signature="sv")}
+    if key_mgmt:
+        s[WSEC] = T.Dictionary(wireless_security(key_mgmt, pw, T.UInt32, pmf), signature="sv")
+    return s
+
+
+def rebind_settings(settings, secrets, ifname, T=Plain):
+    """A saved profile's settings (from GetSettings, plus GetSecrets when readable) with
+    connection.interface-name set to ifname, or removed when ifname is empty."""
+    out = {k: dict(v) for k, v in settings.items()}
+    for name, values in (secrets or {}).items():
+        out.setdefault(name, {}).update(values)
+    conn = out.setdefault("connection", {})
+    if ifname:
+        conn["interface-name"] = T.String(ifname)
+    else:
+        conn.pop("interface-name", None)
+    return {k: T.Dictionary(v, signature="sv") for k, v in out.items()}
+
+
+def free_bytes(path=CONN_DIR):
+    """Free space where NetworkManager writes profiles (it runs as root: reserved blocks count)."""
+    for p in (path, os.path.dirname(path), "/etc"):
+        try:
+            st = os.statvfs(p)
+        except OSError:
+            continue
+        return st.f_bfree * st.f_frsize
+    return None
+
+
+def dbus_error_text(e, free=None):
+    name = (getattr(e, "get_dbus_name", lambda: "")() or "")
+    msg = (getattr(e, "get_dbus_message", lambda: "")() or "").strip()
+    low = msg.lower()
+    if "no space left" in low or "enospc" in low:
+        return DISK_FULL
+    if "does not support adding connections" in low:
+        # NetworkManager names the first settings plugin's error (ifupdown: "not supported") and hides
+        # the keyfile plugin's real one; on RIVEN that was a full disk every time it was seen.
+        return DISK_FULL if free is not None and free < DISK_TIGHT_BYTES else SAVE_FAILED
+    if any(k in name for k in ("PermissionDenied", "NotAuthorized", "AccessDenied")):
+        return "this account isn't allowed to change network settings (it needs administrator rights)."
+    if "ServiceUnknown" in name:
+        return "NetworkManager isn't running."
+    if "NoReply" in name or "Timeout" in name:
+        return "NetworkManager didn't answer in time. Try again."
+    if "InvalidProperty" in name or "InvalidSetting" in name or "MissingProperty" in name:
+        return "NetworkManager didn't accept the settings for this network (%s)." % (msg or name)
+    if "UnknownDevice" in name or "UnknownConnection" in name:
+        return "the Wi-Fi adapter or saved network disappeared while connecting. Try again."
+    if "ConnectionActivating" in name or "ConnectionAlreadyActive" in name:
+        return "this network is already being joined. Wait a moment and try again."
+    return "NetworkManager refused the request (%s)." % (msg or name or "no reason given")
+
+
+def fail(msg):
+    msg = msg.strip()
+    print((msg[:1].upper() + msg[1:]) if msg else "Could not connect.", file=sys.stderr)
+    return 1
+
+
+# --- which adapter, and what to tell the person ---------------------------------------------------
+def adapter_kind(ifname, sysfs="/sys/class/net"):
+    """"usb", "pci", "sdio" or "" for a network interface."""
+    try:
+        sub = os.path.basename(os.path.realpath(os.path.join(sysfs, ifname, "device", "subsystem")))
+    except (OSError, ValueError):
+        sub = ""
+    if sub in ("usb", "pci", "sdio"):
+        return sub
+    if ifname.startswith("wlx") or re.match(r"^wlp\d+s\d+(f\d+)?u\d", ifname):
+        return "usb"                                  # udev names USB sticks after their address/port
+    if ifname.startswith(("wlp", "wlo")):
+        return "pci"
+    return ""
+
+
+def adapter_label(ifname, kind, strength=None):
+    """E.g. "the on-board Wi-Fi card (wlp7s0)", or "(wlp7s0, 11 %)" with the signal strength."""
+    name = {"usb": "the USB Wi-Fi adapter", "pci": "the on-board Wi-Fi card",
+            "sdio": "the built-in Wi-Fi card"}.get(kind, "the Wi-Fi adapter")
+    extra = [x for x in (ifname, None if strength is None else "%d %%" % strength) if x]
+    return "%s (%s)" % (name, ", ".join(extra)) if extra else name
+
+
+def weak_hint(kind):
+    if kind == "pci":
+        return "Are its antennas attached? Moving closer to the router, or a USB Wi-Fi adapter, also helps."
+    if kind == "usb":
+        return "Move it closer to the router (a USB extension cable helps)."
+    return "Move closer to the router."
+
+
+def new_summary(cand):
+    return {"label": adapter_label(cand.get("ifname", ""), cand.get("kind", "")), "kind": cand.get("kind", ""),
+            "ifname": cand.get("ifname", ""), "strength": cand.get("strength"), "refusals": 0, "handshake": False, "reason": 1}
+
+
+def note(summary, res):
+    """Adds one attempt's result (from Joiner.watch) to the adapter's summary."""
+    summary["reason"] = res.get("reason", 1)
+    asks = res.get("asks", 0)
+    if asks or summary["reason"] == 7:
+        summary["handshake"] = True
+    if asks:
+        summary["refusals"] += res.get("refusals", 0)
+    elif summary["reason"] == 7:
+        summary["refusals"] += 0 if res.get("local") else 1   # no secret agent asked: one failure
+
+
+def is_weak(summary):
+    st = summary.get("strength")
+    return st is not None and st < USABLE_SIGNAL
+
+
+def is_wrong_password(summary):
+    """The router refused the key repeatedly while this adapter heard it well."""
+    return summary["handshake"] and summary["refusals"] >= 2 and not is_weak(summary)
+
+
+def wrong_password_text(summary):
+    st = summary.get("strength")
+    if st is None:
+        return "wrong password: the router refused it %d times. %s" % (summary["refusals"], WRONG_PASSWORD_HINT)
+    return "wrong password: the router refused it %d times, and %s hears the router well (%d %%). %s" % (
+        summary["refusals"], summary["label"], st, WRONG_PASSWORD_HINT)
+
+
+def adapter_failure(summary):
+    st, label = summary.get("strength"), summary["label"]
+    if summary["handshake"]:
+        if st is None:
+            return HANDSHAKE + " Check the password and try again; if it keeps failing, move closer to the router."
+        if st < USABLE_SIGNAL:
+            return "%s %s hears the router at only %d %%. %s" % (
+                HANDSHAKE, label[:1].upper() + label[1:], st, weak_hint(summary["kind"]))
+        return ("%s, although %s hears the router well (%d %%). Check the password and try again; "
+                "if it is right, restart the router." % (HANDSHAKE[:-1], label, st))
+    text = reason_text(summary["reason"])
+    if st is not None and st < USABLE_SIGNAL:
+        text += " %s hears the router at only %d %%. %s" % (label[:1].upper() + label[1:], st, weak_hint(summary["kind"]))
+    return text
+
+
+def explain(tried):
+    """The message for a join that failed on every adapter tried (strongest first)."""
+    if not tried:
+        return "RIVEN ran out of time while joining. Try again."
+    msg = adapter_failure(tried[0])
+    rest = tried[1:]
+    if rest:
+        msg += " RIVEN also tried %s, without success." % " and ".join(
+            adapter_label(s.get("ifname", ""), s.get("kind", ""), s.get("strength")) for s in rest)
+    return msg
+
+
+class SecretPolicy:
+    """Which secret requests riven-wifi answers: only for the one profile being joined (its uuid), only
+    Wi-Fi security, and the password at most `limit` times per attempt. Never logs the password."""
+
+    def __init__(self, limit=MAX_REASKS):
+        self.limit = limit
+        self.disarm()
+
+    def arm(self, uid, password, on_ask=None):
+        self.uid, self.pw, self.on_ask = uid, password, on_ask
+        self.answers = self.asks = 0
+
+    def disarm(self):
+        self.arm(None, "", None)
+
+    def answer(self, connection, path, setting_name, flags):
+        """The secrets for NetworkManager, or None to refuse."""
+        conn = connection.get("connection", {}) if hasattr(connection, "get") else {}
+        if not self.uid or str(conn.get("uuid", "")) != self.uid or str(setting_name) != WSEC:
+            return None
+        if int(flags) & GS_REQUEST_NEW:
+            self.asks += 1                            # NetworkManager saw the last handshake fail
+            if self.on_ask:
+                self.on_ask()
+        if self.answers >= self.limit:
+            return None
+        sec = connection.get(WSEC, {})
+        wep = str(sec.get("key-mgmt", "")) == "none"
+        pw = self.pw or str(sec.get("wep-key0" if wep else "psk", "") or "")   # saved profile: its own key
+        if not pw:
+            return None
+        self.answers += 1
+        return {WSEC: {"wep-key0" if wep else "psk": pw}}
+
+
+class Joiner:
+    def __init__(self, ssid, password, connect=True):
+        self.ssid, self.ssid_b, self.pw = ssid, ssid.encode("utf-8"), password
+        self.policy = SecretPolicy()
+        self.multi = False                            # 2+ Wi-Fi adapters: bind profiles to one
+        self.agent = self.agent_mgr = None
+        self.t0 = time.monotonic()
+        self.bus = None
+        if not connect:
+            return
+        import dbus, dbus.mainloop.glib
+        from gi.repository import GLib
+        self.dbus, self.GLib = dbus, GLib
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        self.bus = dbus.SystemBus()
+        self.nm = self.iface(NM_PATH, NM)
+
+    def iface(self, path, name, service=NM):
+        return self.dbus.Interface(self.bus.get_object(service, path), name)
+
+    def prop(self, path, name, key):
+        return self.iface(path, PROPS).Get(name, key)
+
+    def remaining(self):
+        return DEADLINE_S - (time.monotonic() - self.t0)
+
+    # --- the temporary secret agent ----------------------------------------------------------
+    def start_agent(self):
+        """Registers with NetworkManager as a secret agent for this run. Best effort: without it a
+        failed handshake simply ends the attempt (reason 7), as before."""
+        if self.bus is None or self.agent is not None:
+            return
+        import dbus.service
+        dbus, policy = self.dbus, self.policy
+
+        class NoSecrets(dbus.DBusException):
+            _dbus_error_name = SECRET_AGENT + ".NoSecrets"
+
+        class Agent(dbus.service.Object):
+            @dbus.service.method(SECRET_AGENT, in_signature="a{sa{sv}}osasu", out_signature="a{sa{sv}}")
+            def GetSecrets(self, connection, connection_path, setting_name, hints, flags):
+                out = policy.answer(connection, connection_path, setting_name, flags)
+                if out is None:
+                    raise NoSecrets("riven-wifi has no password for this request.")
+                return out
+
+            @dbus.service.method(SECRET_AGENT, in_signature="os", out_signature="")
+            def CancelGetSecrets(self, connection_path, setting_name):
+                pass
+
+            @dbus.service.method(SECRET_AGENT, in_signature="a{sa{sv}}o", out_signature="")
+            def SaveSecrets(self, connection, connection_path):
+                pass                                  # NetworkManager keeps system secrets itself
+
+            @dbus.service.method(SECRET_AGENT, in_signature="a{sa{sv}}o", out_signature="")
+            def DeleteSecrets(self, connection, connection_path):
+                pass
+
+        try:
+            self.agent = Agent(self.bus, AGENT_PATH)
+            mgr = self.iface(AGENT_MANAGER_PATH, NM + ".AgentManager")
+            mgr.Register("riven.wifi.join.%d" % os.getpid())
+            self.agent_mgr = mgr
+        except dbus.DBusException:
+            self.stop_agent()
+
+    def stop_agent(self):
+        if self.agent_mgr is not None:
+            try:
+                self.agent_mgr.Unregister()
+            except self.dbus.DBusException:
+                pass
+            self.agent_mgr = None
+        if self.agent is not None:
+            try:
+                self.agent.remove_from_connection()
+            except Exception:
+                pass
+            self.agent = None
+        self.policy.disarm()
+
+    def close(self):
+        if self.bus is not None:
+            self.stop_agent()
+
+    def supplicant_disconnect_reason(self, ifname):
+        """wpa_supplicant's last IEEE 802.11 disconnect reason for this interface (negative: this PC
+        dropped it, not the router), or None when it can't be read."""
+        try:
+            path = self.iface(WPA_PATH, WPA, WPA).GetInterface(ifname)
+            return int(self.dbus.Interface(self.bus.get_object(WPA, path), PROPS)
+                       .Get(WPA + ".Interface", "DisconnectReason"))
+        except Exception:
+            return None
+
+    # --- finding the network -----------------------------------------------------------------
+    def wifi_devices(self, ready_only=True):
+        out = []
+        for dev in self.nm.GetDevices():
+            try:
+                if int(self.prop(dev, NM + ".Device", "DeviceType")) != DEV_WIFI:
+                    continue
+                if ready_only and int(self.prop(dev, NM + ".Device", "State")) <= ST_UNAVAILABLE:
+                    continue
+                ifname = str(self.prop(dev, NM + ".Device", "Interface"))
+            except self.dbus.DBusException:
+                continue
+            out.append({"dev": dev, "ap": "/", "strength": None, "flags": 0, "wpa": 0, "rsn": 0,
+                        "ifname": ifname, "kind": adapter_kind(ifname), "hidden": True})
+        return out
+
+    def adapters(self):
+        """Every ready Wi-Fi adapter that hears this network, with its strongest access point,
+        strongest first."""
+        out = []
+        for cand in self.wifi_devices():
+            try:
+                aps = self.iface(cand["dev"], NM + ".Device.Wireless").GetAllAccessPoints()
+            except self.dbus.DBusException:
+                continue
+            best = None
+            for ap in aps:
+                try:
+                    p = self.iface(ap, PROPS).GetAll(NM + ".AccessPoint")
+                except self.dbus.DBusException:
+                    continue                          # gone between listing and reading
+                if bytes(bytearray(p.get("Ssid", b""))) != self.ssid_b:
+                    continue
+                if best is None or int(p["Strength"]) > best["strength"]:
+                    best = dict(cand, ap=ap, strength=int(p["Strength"]), flags=int(p["Flags"]),
+                                wpa=int(p["WpaFlags"]), rsn=int(p["RsnFlags"]), hidden=False)
+            if best is not None:
+                out.append(best)
+        out.sort(key=lambda c: -c["strength"])
+        return out
+
+    def rescan(self):
+        for cand in self.wifi_devices(ready_only=False):
+            try:
+                self.iface(cand["dev"], NM + ".Device.Wireless").RequestScan({})
+            except self.dbus.DBusException:
+                pass                                  # "scanning not allowed" while busy: fine
+        self.sleep(5)
+
+    def wifi_profiles(self):
+        """[(path, id, ssid bytes, uuid)] of every saved Wi-Fi profile (no secrets are read)."""
+        out = []
+        for c in self.iface(SETTINGS_PATH, NM + ".Settings").ListConnections():
+            try:
+                s = self.iface(c, NM + ".Settings.Connection").GetSettings()
+            except self.dbus.DBusException:
+                continue
+            w, con = s.get("802-11-wireless"), s.get("connection", {})
+            if con.get("type") == "802-11-wireless" and w is not None:
+                out.append((c, str(con.get("id", "")), bytes(bytearray(w.get("ssid", b""))), str(con.get("uuid", ""))))
+        return out
+
+    def saved_profiles(self):
+        return [(path, uid) for path, _id, ssid, uid in self.wifi_profiles() if ssid == self.ssid_b]
+
+    def free_bytes(self):
+        return free_bytes()
+
+    def adapter_count(self):
+        return len(self.wifi_devices(ready_only=False))
+
+    def profile_binding(self, path):
+        """The adapter a saved profile is bound to (connection.interface-name), "" for none."""
+        try:
+            s = self.iface(path, NM + ".Settings.Connection").GetSettings()
+        except self.dbus.DBusException:
+            return ""
+        return str(s.get("connection", {}).get("interface-name", "") or "")
+
+    def set_binding(self, path, ifname, to_disk):
+        """Binds a saved profile to ifname ("" = any adapter), in memory only or also on disk.
+        False when NetworkManager refused (e.g. the disk is full)."""
+        dbus = self.dbus
+        conn = self.iface(path, NM + ".Settings.Connection")
+        try:
+            settings = conn.GetSettings()
+            try:
+                secrets = conn.GetSecrets(WSEC)       # so the update can't drop the saved password
+            except dbus.DBusException:
+                secrets = {}
+            new = rebind_settings(settings, secrets, ifname, dbus)
+            flags = (UPDATE_TO_DISK if to_disk else UPDATE_IN_MEMORY) | UPDATE_NO_REAPPLY
+            conn.Update2(dbus.Dictionary(new, signature="sa{sv}"), dbus.UInt32(flags),
+                         dbus.Dictionary({}, signature="sv"))
+            return True
+        except dbus.DBusException:
+            return False
+
+    # --- one activation, watched until it works or fails -----------------------------------------
+    def sleep(self, seconds):
+        loop = self.GLib.MainLoop()
+        self.GLib.timeout_add(int(seconds * 1000), loop.quit)
+        loop.run()
+
+    def watch(self, cand, start, uid):
+        """Runs start() (which returns the active connection path) and waits, answering NetworkManager's
+        requests for the password of profile `uid`. Returns {ok, reason, asks, refusals, local}."""
+        GLib, loop = self.GLib, self.GLib.MainLoop()
+        st = {"ok": None, "reason": 1, "active": None, "asks": 0, "refusals": 0, "local": 0}
+        until = [time.monotonic() + max(5, min(TIMEOUT_S, self.remaining()))]
+
+        def done(ok, reason):
+            if st["ok"] is None:
+                st["ok"], st["reason"] = ok, reason
+                loop.quit()
+
+        def judged():
+            """Counts one failed handshake: a refusal unless wpa_supplicant says this PC dropped it."""
+            dr = self.supplicant_disconnect_reason(cand.get("ifname", ""))
+            if dr is not None and dr < 0:
+                st["local"] += 1
+            else:
+                st["refusals"] += 1
+
+        def on_ask():
+            st["asks"] += 1
+            judged()
+            # NetworkManager tries the handshake again with the password: give it another round.
+            until[0] = time.monotonic() + max(5, min(TIMEOUT_S, self.remaining()))
+
+        def dev_changed(new, old, reason):
+            new, reason = int(new), int(reason)
+            if reason:
+                st["dev_reason"] = reason
+            if new == ST_ACTIVATED:
+                done(True, 0)
+            elif new == ST_FAILED:
+                done(False, reason)
+            # ST_NEED_AUTH is not an answer: NetworkManager is asking the secret agent (us) again.
+
+        def ac_changed(state, reason):
+            if int(state) == AC_ACTIVATED:
+                done(True, 0)
+            elif int(state) == AC_DEACTIVATED and st["ok"] is None:
+                GLib.timeout_add(300, lambda: (done(False, st.get("dev_reason", 1)), False)[1])
+
+        def tick():
+            if st["ok"] is not None:
+                return False
+            if time.monotonic() >= until[0]:
+                done(False, 11)
+                return False
+            return True
+
+        self.policy.arm(uid, self.pw, on_ask)
+        r1 = self.bus.add_signal_receiver(dev_changed, "StateChanged", NM + ".Device", NM, cand["dev"])
+        try:
+            st["active"] = active = start()
+            r2 = self.bus.add_signal_receiver(ac_changed, "StateChanged", NM + ".Connection.Active", NM, active)
+            try:
+                if int(self.prop(active, NM + ".Connection.Active", "State")) == AC_ACTIVATED:
+                    done(True, 0)
+            except self.dbus.DBusException:
+                pass
+            GLib.timeout_add(500, tick)
+            if st["ok"] is None:
+                loop.run()
+            r2.remove()
+        finally:
+            r1.remove()
+            self.policy.disarm()
+        if not st["ok"] and st["reason"] == 7 and not st["asks"]:
+            # No agent was asked (registration failed): still one failed handshake.
+            dr = self.supplicant_disconnect_reason(cand.get("ifname", ""))
+            st["local"] = 1 if dr is not None and dr < 0 else 0
+        if not st["ok"] and st["active"]:
+            try:
+                self.nm.DeactivateConnection(st["active"])
+            except self.dbus.DBusException:
+                pass
+        return st
+
+    def delete(self, conn):
+        try:
+            self.iface(conn, NM + ".Settings.Connection").Delete()
+        except self.dbus.DBusException:
+            pass
+
+    def join_new(self, cand, key_mgmt, pmf, permanent):
+        """One AddAndActivateConnection on this adapter. A profile for a failed attempt is removed."""
+        dbus = self.dbus
+        uid = str(uuidlib.uuid4())
+        settings = profile_settings(self.ssid, key_mgmt, self.pw, pmf, permanent, cand.get("hidden"), uid, dbus,
+                                    ifname=cand.get("ifname", "") if self.multi else "")
+        created = []
+
+        def start():
+            conn, active = self.nm.AddAndActivateConnection(
+                dbus.Dictionary(settings, signature="sa{sv}"), cand["dev"], cand["ap"])
+            created.append(conn)
+            return active
+
+        try:
+            res = self.watch(cand, start, uid)
+        except dbus.DBusException as e:
+            for c in created:
+                self.delete(c)
+            return {"error": e}
+        if not res["ok"]:
+            for c in created:
+                self.delete(c)                        # never keep a profile for a failed attempt
+        return res
+
+    def join_saved(self, profile, cand):
+        path, uid = profile
+        try:
+            return self.watch(cand, lambda: self.nm.ActivateConnection(path, cand["dev"], cand["ap"]), uid)
+        except self.dbus.DBusException as e:
+            return {"error": e}
+
+    # --- the whole job ----------------------------------------------------------------------------
+    def connected(self, saved):
+        for path, _uid in saved:                      # the new password worked: drop the old profiles
+            self.delete(path)
+        print("Connected")
+        return 0
+
+    def run(self):
+        cands = self.adapters()
+        if not cands:
+            self.rescan()
+            cands = self.adapters()
+        saved = self.saved_profiles()
+
+        hidden = not cands
+        if hidden:
+            # A hidden network never appears in a scan.  If a password was typed, try it by name.
+            if not self.pw:
+                return fail("the network “%s” isn't in range right now." % self.ssid)
+            cands = self.wifi_devices()
+            if not cands:
+                return fail("no Wi-Fi adapter is ready. Turn Wi-Fi off and on, or plug the adapter back in.")
+            configs = HIDDEN_ATTEMPTS
+        else:
+            configs, info = security_attempts(cands[0]["flags"], cands[0]["wpa"], cands[0]["rsn"])
+            if configs is None:
+                return fail(info)
+
+        self.start_agent()
+        self.multi = self.adapter_count() >= 2
+
+        # No password typed and a saved profile: just use it (on each adapter that hears the network).
+        if saved and not self.pw and not hidden:
+            return self.run_saved(saved[0], cands)
+
+        needs_password = any(km in ("wpa-psk", "sae", "wep") for km, _pmf in configs)
+        if needs_password and not self.pw:
+            return fail("this network needs a password.")
+        for km in {km for km, _pmf in configs}:
+            bad = check_password(km, self.pw)
+            if bad:
+                return fail(bad)
+
+        free = self.free_bytes()
+        if free is not None and free < DISK_LOW_BYTES:
+            return fail(DISK_FULL)                    # NetworkManager couldn't write the profile
+
+        tried = []
+        for n, cand in enumerate(cands):
+            if self.remaining() < MIN_ATTEMPT_S:
+                break
+            attempts = configs
+            if not cand.get("hidden"):
+                attempts, _info = security_attempts(cand["flags"], cand["wpa"], cand["rsn"])
+                attempts = attempts or configs
+            others_left = n + 1 < len(cands)
+            summary = new_summary(cand)
+            tried.append(summary)
+            permanent = False
+            for i, (key_mgmt, pmf) in enumerate(attempts):
+                if self.remaining() < MIN_ATTEMPT_S:
+                    break
+                res = self.join_new(cand, key_mgmt, pmf, permanent)
+                if res.get("error") is not None:
+                    if permanent:                     # the retry itself was refused: keep the first failure
+                        break
+                    return fail(dbus_error_text(res["error"], self.free_bytes()))
+                if res["ok"]:
+                    return self.connected(saved)
+
+                note(summary, res)
+                if res["reason"] in RETRY_REAL_MAC and not permanent:
+                    permanent = True
+                    again = self.join_new(cand, key_mgmt, pmf, True)
+                    if again.get("error") is None:
+                        if again["ok"]:
+                            return self.connected(saved)
+                        note(summary, again)
+
+                if is_wrong_password(summary):
+                    # A correct password can be refused in WPA2 mode by a router that wants WPA3.
+                    # Only stop when no different security mode is left to try.
+                    if any(km2 != key_mgmt for km2, _pmf2 in attempts[i + 1:]):
+                        continue
+                    return fail(wrong_password_text(summary))
+                if is_weak(summary) and others_left:
+                    break                             # this adapter barely hears the router: try the next
+            if is_wrong_password(summary):
+                return fail(wrong_password_text(summary))
+        return fail(explain(tried))
+
+    def run_saved(self, profile, cands):
+        """Joins with a saved profile. Its adapter goes first; on another adapter (picked because the
+        bound one is unplugged or failed) the binding is moved in memory for the attempt, written to
+        disk once it worked, and put back if it didn't."""
+        path = profile[0]
+        bound = self.profile_binding(path)
+        cands = sorted(cands, key=lambda c: c.get("ifname") != bound)   # stable: strongest first after
+        tried = []
+        for n, cand in enumerate(cands):
+            if self.remaining() < MIN_ATTEMPT_S:
+                break
+            ifname = cand.get("ifname", "")
+            moved = bool(bound) and ifname != bound and self.set_binding(path, ifname, to_disk=False)
+            res = self.join_saved(profile, cand)
+            if res.get("ok"):
+                if self.multi and ifname and ifname != bound:
+                    self.set_binding(path, ifname, to_disk=True)   # the adapter that works from now on
+                elif not self.multi and bound and moved:
+                    self.set_binding(path, "", to_disk=True)       # one adapter left: no binding needed
+                print("Connected")
+                return 0
+            if moved:
+                self.set_binding(path, bound, to_disk=False)       # failed there: binding as it was
+            if res.get("error") is not None:
+                if n + 1 < len(cands):
+                    continue
+                if tried:
+                    break
+                return fail(dbus_error_text(res["error"], self.free_bytes()))
+            summary = new_summary(cand)
+            note(summary, res)
+            tried.append(summary)
+            if is_wrong_password(summary):
+                return fail("the saved password no longer works: the router refused it %d times. "
+                            "Type the password and connect again." % summary["refusals"])
+        return fail(explain(tried))
+
+    def forget(self):
+        """Deletes every saved Wi-Fi profile whose network name (or profile name) is the given one."""
+        removed = 0
+        for path, cid, ssid, _uid in self.wifi_profiles():
+            if ssid == self.ssid_b or cid == self.ssid:
+                try:
+                    self.iface(path, NM + ".Settings.Connection").Delete()
+                except self.dbus.DBusException as e:
+                    return fail(dbus_error_text(e))
+                removed += 1
+        if not removed:
+            return fail("there is no saved network called “%s”." % self.ssid)
+        print("Forgotten")
+        return 0
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] not in ("connect", "forget") or argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv[:1] in (["-h"], ["--help"]) else 2
+    pw = ""
+    if argv[0] == "connect" and sys.stdin is not None and not sys.stdin.isatty():
+        pw = sys.stdin.readline().rstrip("\r\n")
+    joiner = None
+    try:
+        joiner = Joiner(argv[1], pw)
+        return joiner.forget() if argv[0] == "forget" else joiner.run()
+    except ImportError:
+        return fail("python3-dbus or python3-gi is missing.")
+    except Exception as e:                             # D-Bus down, NetworkManager not running, ...
+        name = getattr(e, "get_dbus_name", lambda: "")() or ""
+        if "ServiceUnknown" in name:
+            return fail("NetworkManager isn't running.")
+        if name:
+            return fail(dbus_error_text(e))
+        return fail("NetworkManager couldn't be reached (%s)." % (str(e).splitlines() or ["?"])[0])
+    finally:
+        if joiner is not None:
+            joiner.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

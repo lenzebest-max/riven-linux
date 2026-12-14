@@ -1,0 +1,8 @@
+/* RIVEN Midnight / Violet: design tokens (concept). */
+:root {
+  --riven-obsidian: #09090F; --riven-graphite: #171722; --riven-violet: #713BDE; --riven-lavender: #A879FF; --riven-silver: #E8E5F0;
+  --riven-surface: #13131C; --riven-surface-raised: #1A1A26; --riven-surface-hover: #232332; --riven-input: #0E0E16;
+  --riven-line: rgba(232, 229, 240, .08); --riven-line-strong: rgba(232, 229, 240, .14);
+  --riven-text-2: #A9A6B8; --riven-text-3: #75728A;
+  --riven-ok: #4FD1A1; --riven-warn: #E6C26A; --riven-danger: #FF6470; --riven-info: #7AA7FF;
+}

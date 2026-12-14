@@ -1,0 +1,4 @@
+# RIVEN live media only (installed to /etc/sudoers.d/90-riven-live at boot, in RAM, by
+# riven-live-setup): the live user may administer the machine without a password, as on
+# other distributions' live images. Never present on an installed system.
+riven ALL=(ALL) NOPASSWD: ALL

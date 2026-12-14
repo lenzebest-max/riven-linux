@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Id": "riven-snap",
+        "Name": "Snap layouts",
+        "Description": "Places the active window into halves, thirds, two-thirds or quarters of the screen (RIVEN Snap layouts, Super+Z).",
+        "Authors": [{ "Name": "RIVEN Linux" }],
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0",
+        "EnabledByDefault": true
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}

@@ -1,0 +1,17 @@
+[Unit]
+Description=RIVEN: check the system disk for silent data corruption (Btrfs scrub)
+Documentation=man:btrfs-scrub(8)
+ConditionPathIsMountPoint=/
+
+[Service]
+Type=oneshot
+# Only for Btrfs root filesystems (RIVEN's default). (ExecCondition belongs in [Service]; in [Unit]
+# systemd ignored it and the scrub failed on ext4 installs.)
+ExecCondition=/bin/sh -c '[ "$(stat -f -c %%T /)" = btrfs ]'
+# Reads every block and compares it with its checksum; runs in the background with the
+# lowest disk and CPU priority so the computer stays responsive (-c 3 = idle I/O class for the
+# kernel's scrub workers; the slice and nice value cover the btrfs process itself).
+ExecStart=/usr/bin/btrfs scrub start -B -c 3 /
+Slice=maintenance.slice
+Nice=19
+IOSchedulingClass=idle

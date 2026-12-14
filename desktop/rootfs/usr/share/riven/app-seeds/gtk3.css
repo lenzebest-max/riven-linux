@@ -1,0 +1,183 @@
+/* RIVEN colours for GTK 3 apps (Breeze theme, dark): the same Midnight / Violet palette as RIVEN's KDE apps.
+   Copied to ~/.config/gtk-3.0/gtk.css once by riven-app-seed (Store apps read it too); edit or delete freely.
+   The accent block at the end follows the accent colour picked in Control Center (the shell rewrites it).
+   Colour names: kde-gtk-config's colors.css for Breeze, plus the GTK/Adwaita standard names.
+   Palette: obsidian #09090F, surface #171722, raised #1F1F2C, raised2 #282838, line #2E2D40,
+   muted #8C89A0, silver #B4B1C4, primary #E8E5F0, Royal Violet #713BDE (fills), Lavender #A879FF. */
+@define-color theme_fg_color_breeze #E8E5F0;
+@define-color theme_bg_color_breeze #171722;
+@define-color theme_text_color_breeze #E8E5F0;
+@define-color theme_base_color_breeze #13131C;
+@define-color content_view_bg_breeze #13131C;
+@define-color theme_button_background_normal_breeze #282838;
+@define-color theme_button_foreground_normal_breeze #E8E5F0;
+@define-color theme_button_foreground_active_breeze #E8E5F0;
+@define-color borders_breeze #3A3950;
+@define-color warning_color_breeze #E6C26A;
+@define-color success_color_breeze #4FD1A1;
+@define-color error_color_breeze #FF6470;
+@define-color warning_color_backdrop_breeze #E6C26A;
+@define-color success_color_backdrop_breeze #4FD1A1;
+@define-color error_color_backdrop_breeze #FF6470;
+@define-color warning_color_insensitive_breeze alpha(#E6C26A, 0.45);
+@define-color success_color_insensitive_breeze alpha(#4FD1A1, 0.45);
+@define-color error_color_insensitive_breeze alpha(#FF6470, 0.45);
+@define-color warning_color_insensitive_backdrop_breeze alpha(#E6C26A, 0.45);
+@define-color success_color_insensitive_backdrop_breeze alpha(#4FD1A1, 0.45);
+@define-color error_color_insensitive_backdrop_breeze alpha(#FF6470, 0.45);
+
+@define-color theme_unfocused_fg_color_breeze #E8E5F0;
+@define-color theme_unfocused_text_color_breeze #E8E5F0;
+@define-color theme_unfocused_bg_color_breeze #171722;
+@define-color theme_unfocused_base_color_breeze #13131C;
+@define-color theme_unfocused_view_bg_color_breeze #13131C;
+@define-color theme_unfocused_view_text_color_breeze #E8E5F0;
+@define-color theme_button_background_backdrop_breeze #282838;
+@define-color theme_button_foreground_backdrop_breeze #E8E5F0;
+@define-color theme_button_foreground_active_backdrop_breeze #E8E5F0;
+@define-color unfocused_borders_breeze #3A3950;
+
+/* Disabled text stays readable (about 4:1), never dark grey on near-black. */
+@define-color insensitive_fg_color_breeze #77748C;
+@define-color insensitive_base_fg_color_breeze #77748C;
+@define-color insensitive_bg_color_breeze #171722;
+@define-color insensitive_base_color_breeze #13131C;
+@define-color insensitive_selected_bg_color_breeze #2E2D40;
+@define-color insensitive_selected_fg_color_breeze #8C89A0;
+@define-color insensitive_unfocused_fg_color_breeze #77748C;
+@define-color insensitive_unfocused_bg_color_breeze #171722;
+@define-color insensitive_unfocused_selected_bg_color_breeze #2E2D40;
+@define-color insensitive_unfocused_selected_fg_color_breeze #8C89A0;
+@define-color unfocused_insensitive_color_breeze #77748C;
+@define-color theme_button_background_insensitive_breeze #1F1F2C;
+@define-color theme_button_foreground_insensitive_breeze #77748C;
+@define-color theme_button_foreground_active_insensitive_breeze #77748C;
+@define-color theme_button_background_backdrop_insensitive_breeze #1F1F2C;
+@define-color theme_button_foreground_backdrop_insensitive_breeze #77748C;
+@define-color theme_button_foreground_active_backdrop_insensitive_breeze #77748C;
+@define-color theme_button_decoration_hover_insensitive_breeze #2E2D40;
+@define-color theme_button_decoration_focus_insensitive_breeze #2E2D40;
+@define-color theme_button_decoration_hover_backdrop_insensitive_breeze #2E2D40;
+@define-color theme_button_decoration_focus_backdrop_insensitive_breeze #2E2D40;
+@define-color insensitive_borders_breeze #2A293C;
+@define-color unfocused_insensitive_borders_breeze #2A293C;
+
+@define-color link_visited_color_breeze #9A73E8;
+@define-color tooltip_text_breeze #E8E5F0;
+@define-color tooltip_background_breeze #1F1F2C;
+@define-color tooltip_border_breeze #3A3950;
+@define-color theme_header_background_breeze #101018;
+@define-color theme_header_foreground_breeze #E8E5F0;
+@define-color theme_header_background_light_breeze #171722;
+@define-color theme_header_background_backdrop_breeze #101018;
+@define-color theme_header_foreground_backdrop_breeze #A9A6B8;
+@define-color theme_titlebar_background_breeze #101018;
+@define-color theme_titlebar_foreground_breeze #E8E5F0;
+@define-color theme_titlebar_background_light_breeze #171722;
+@define-color theme_titlebar_background_backdrop_breeze #101018;
+@define-color theme_titlebar_foreground_backdrop_breeze #A9A6B8;
+@define-color theme_titlebar_foreground_insensitive_breeze #77748C;
+@define-color theme_titlebar_foreground_insensitive_backdrop_breeze #77748C;
+
+/* Check boxes, radio buttons and switches. Breeze's own look is a faint 33% tint behind the mark, which reads as a
+   murky half-filled box on RIVEN's dark surfaces. RIVEN: off = an empty box with a clear outline, on = filled with
+   the accent and a light mark, so "checked" is obvious at a glance. These follow the accent block below. */
+check, radio {
+  background-color: #1F1F2C;
+  border: 1px solid #67657F;
+  color: @theme_fg_color_breeze;
+  -gtk-icon-palette: fg @theme_fg_color_breeze;
+}
+check:hover, radio:hover, check:focus, radio:focus {
+  border-color: @theme_button_decoration_hover_breeze;
+}
+check:active, radio:active {
+  background-color: #282838;
+}
+check:checked, check:indeterminate, radio:checked, radio:indeterminate {
+  background-color: @theme_selected_bg_color_breeze;
+  border-color: @theme_selected_bg_color_breeze;
+  color: @theme_selected_fg_color_breeze;
+  -gtk-icon-palette: fg @theme_selected_fg_color_breeze;
+}
+check:checked:hover, check:indeterminate:hover, radio:checked:hover, radio:indeterminate:hover,
+check:checked:focus, check:indeterminate:focus, radio:checked:focus, radio:indeterminate:focus {
+  border-color: @theme_button_decoration_hover_breeze;
+}
+check:checked:backdrop, check:indeterminate:backdrop, radio:checked:backdrop, radio:indeterminate:backdrop {
+  background-color: @theme_unfocused_selected_bg_color_breeze;
+  border-color: @theme_unfocused_selected_bg_color_breeze;
+  color: @theme_unfocused_selected_fg_color_breeze;
+  -gtk-icon-palette: fg @theme_unfocused_selected_fg_color_breeze;
+}
+check:disabled, radio:disabled {
+  background-color: #171722;
+  border-color: #3A3950;
+  color: @insensitive_fg_color_breeze;
+  -gtk-icon-palette: fg @insensitive_fg_color_breeze;
+}
+check:checked:disabled, check:indeterminate:disabled, radio:checked:disabled, radio:indeterminate:disabled {
+  background-color: #2E2D40;
+  border-color: #2E2D40;
+  color: #8C89A0;
+  -gtk-icon-palette: fg #8C89A0;
+}
+/* In menus the unchecked box stays see-through; in a highlighted menu row or list row the box keeps a light edge. */
+menu menuitem check:not(:checked):not(:indeterminate), menu menuitem radio:not(:checked):not(:indeterminate) {
+  background-color: transparent;
+}
+menu menuitem:hover check, menu menuitem:hover radio, row:selected check, row:selected radio,
+treeview.view check:selected, treeview.view radio:selected {
+  border-color: @theme_selected_fg_color_breeze;
+}
+
+switch {
+  background-color: #1F1F2C;
+  border-color: #67657F;
+}
+switch:checked {
+  background-color: @theme_selected_bg_color_breeze;
+  border-color: @theme_selected_bg_color_breeze;
+}
+switch:checked:backdrop {
+  background-color: @theme_unfocused_selected_bg_color_breeze;
+  border-color: @theme_unfocused_selected_bg_color_breeze;
+}
+switch:disabled, switch:checked:disabled {
+  background-color: #1F1F2C;
+  border-color: #2E2D40;
+}
+switch slider {
+  background: #E8E5F0;
+  border-color: #67657F;
+}
+switch:checked slider {
+  background: #FFFFFF;
+  border-color: @theme_selected_bg_color_breeze;
+}
+switch:disabled slider {
+  background: #3A3950;
+  border-color: #2E2D40;
+}
+
+/* riven-accent-begin: RIVEN rewrites this block when the accent colour changes; delete both marker lines to keep your own */
+@define-color theme_selected_bg_color_breeze #713BDE;
+@define-color theme_selected_fg_color_breeze #F2F2F2;
+@define-color theme_hovering_selected_bg_color_breeze #A879FF;
+@define-color theme_view_hover_decoration_color_breeze #A879FF;
+@define-color theme_view_active_decoration_color_breeze #A879FF;
+@define-color theme_button_decoration_hover_breeze #A879FF;
+@define-color theme_button_decoration_focus_breeze #713BDE;
+@define-color theme_button_decoration_hover_backdrop_breeze #A879FF;
+@define-color theme_button_decoration_focus_backdrop_breeze #713BDE;
+@define-color theme_unfocused_selected_bg_color_alt_breeze #5A2FB2;
+@define-color theme_unfocused_selected_bg_color_breeze #5A2FB2;
+@define-color theme_unfocused_selected_fg_color_breeze #F2F2F2;
+@define-color link_color_breeze #A879FF;
+/* Standard names (other GTK 3 themes, e.g. Adwaita or adw-gtk3 inside Store apps) */
+@define-color theme_selected_bg_color #713BDE;
+@define-color theme_selected_fg_color #F2F2F2;
+@define-color accent_bg_color #713BDE;
+@define-color accent_fg_color #F2F2F2;
+@define-color accent_color #A879FF;
+/* riven-accent-end */

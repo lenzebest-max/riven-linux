@@ -1,0 +1,24 @@
+#!/bin/sh
+# RIVEN installer step (inside the new system, after Calamares' keyboard step):
+# the RIVEN session's KWin and lock screen read the keyboard layout from KDE's kxkbrc,
+# not from the system setting (/etc/default/keyboard) that the installer's Keyboard page
+# writes and the login screen uses. Copy the choice into the system-wide KDE default
+# (/etc/xdg/kxkbrc; a user's own ~/.config/kxkbrc still wins), so the password typed at
+# install time works at the login screen, in the session and on the lock screen (D-036).
+#   keyboard-to-kde [root]   (root: a directory to work in instead of /, for tests)
+R="${1:-}"
+[ -r "$R/etc/default/keyboard" ] || { echo "keyboard-to-kde: no /etc/default/keyboard, nothing to do"; exit 0; }
+XKBMODEL=; XKBLAYOUT=; XKBVARIANT=; XKBOPTIONS=
+. "$R/etc/default/keyboard"
+[ -n "$XKBLAYOUT" ] || { echo "keyboard-to-kde: no layout set, nothing to do"; exit 0; }
+mkdir -p "$R/etc/xdg"
+{
+  echo "[Layout]"
+  echo "Use=true"
+  echo "Model=${XKBMODEL:-pc105}"
+  echo "LayoutList=$XKBLAYOUT"
+  echo "VariantList=$XKBVARIANT"
+  if [ -n "$XKBOPTIONS" ]; then echo "Options=$XKBOPTIONS"; echo "ResetOldOptions=true"; fi
+} > "$R/etc/xdg/kxkbrc"
+chmod 0644 "$R/etc/xdg/kxkbrc"
+echo "keyboard-to-kde: layout $XKBLAYOUT${XKBVARIANT:+ ($XKBVARIANT)}"

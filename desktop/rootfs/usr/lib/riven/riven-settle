@@ -1,0 +1,43 @@
+#!/bin/sh
+# riven-settle MIN MAX [COMMAND [ARG...]]
+# Holds optional sign-in work (the Control Center preload) back until the desktop has settled:
+# waits MIN seconds, then until the processors have been mostly idle (normal-priority work under
+# 30 %) for two one-second samples in a row, but never much longer than MAX seconds in all. Work
+# that already runs at low priority (nice), such as the file indexer, does not count as busy.
+# Then COMMAND replaces this process (exec), so systemd keeps tracking the same PID.
+# It never fails on its own: a bad number only shortens the wait.
+# RIVEN_SETTLE_PROC points at another /proc (tests).
+PROC="${RIVEN_SETTLE_PROC:-/proc}"
+
+num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+
+# "busy total" jiffies of all processors (first line of /proc/stat). "nice" time is left out
+# of busy on purpose.
+cpu_sample() {
+  read -r _ user _ system idle iowait irq softirq steal _ < "$PROC/stat" 2>/dev/null || { echo "0 0"; return; }
+  b=$(( $(num "$user") + $(num "$system") + $(num "$irq") + $(num "$softirq") + $(num "$steal") ))
+  echo "$b $((b + $(num "$idle") + $(num "$iowait")))"
+}
+
+min=$(num "$1"); [ $# -gt 0 ] && shift
+max=$(num "$1"); [ $# -gt 0 ] && shift
+[ "$max" -lt "$min" ] && max=$min
+[ "$min" -gt 0 ] && sleep "$min"
+quiet=0; waited=$min
+prev=$(cpu_sample)
+while [ "$waited" -lt "$max" ]; do
+  sleep 1; waited=$((waited + 1))
+  cur=$(cpu_sample)
+  db=$(( ${cur%% *} - ${prev%% *} )); dt=$(( ${cur##* } - ${prev##* } ))
+  prev=$cur
+  # No measurable time (no /proc/stat): counts as idle.
+  if [ "$dt" -le 0 ] || [ $((db * 100)) -lt $((dt * 30)) ]; then quiet=$((quiet + 1)); else quiet=0; fi
+  [ "$quiet" -ge 2 ] && break
+done
+# One line for the log (journal), read by .superpowers/tools/vm-boot-timing.sh.
+if [ $# -gt 0 ]; then
+  if [ "$quiet" -ge 2 ]; then why="desktop idle"; else why="time limit"; fi
+  echo "riven-settle: starting ${1##*/} after $waited s ($why)" >&2
+  exec "$@"
+fi
+exit 0

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Store
+GenericName=App Store
+Comment=Get apps, games and desktop add-ons
+Exec=riven-control --page store
+Icon=system-software-install
+Categories=System;PackageManager;
+Keywords=store;apps;install;software;flathub;games;add-ons;microsoft store;
+StartupNotify=true

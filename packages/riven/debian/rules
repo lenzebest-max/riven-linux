@@ -1,0 +1,38 @@
+#!/usr/bin/make -f
+# RIVEN's own packages (D-029), built from a copy of the repository root by
+# build/stages/45-packages.sh inside the trixie SDK. debian/riven-build.env (written by
+# that stage) carries the version, codename and repository settings.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+export QT_QPA_PLATFORM = offscreen
+include debian/riven-build.env
+export RIVEN_VERSION RIVEN_CODENAME RIVEN_REPO_URL RIVEN_REPO_SUITE RIVEN_REPO_COMPONENT DEBIAN_SUITE
+
+B := obj-riven-shell
+ifeq ($(RIVEN_CCACHE),1)
+CMAKE_CACHE_FLAGS := -DCMAKE_CXX_COMPILER_LAUNCHER=/usr/bin/ccache -DCMAKE_C_COMPILER_LAUNCHER=/usr/bin/ccache
+endif
+
+%:
+	dh $@ --buildsystem=cmake+ninja --sourcedirectory=desktop/riven-shell --builddirectory=$(B)
+
+override_dh_auto_configure:
+	dh_auto_configure -- $(CMAKE_CACHE_FLAGS) -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRIVEN_RELEASE="$(RIVEN_VERSION)"
+
+override_dh_auto_install:
+	dh_auto_install --destdir=debian/tmp
+	bash desktop/assets/generate.sh debian/tmp $(B)
+	bash debian/install-extra.sh debian/tmp
+
+# The live and test units are enabled at install time but never started, stopped or
+# restarted by package upgrades: both are guarded by ConditionKernelCommandLine, and the
+# test probe must survive an upgrade that it is itself running (update test). Every other
+# package's units (riven-base's firewall) are restarted after an upgrade, so new rules apply.
+override_dh_installsystemd:
+	dh_installsystemd -p riven-live -p riven-tests --no-start --no-stop-on-upgrade --no-restart-after-upgrade
+	dh_installsystemd -N riven-live -N riven-tests
+
+# No separate -dbgsym packages in the repository (yet).
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+override_dh_dwz:

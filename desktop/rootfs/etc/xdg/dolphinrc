@@ -1,0 +1,21 @@
+# RIVEN defaults for File Explorer (Dolphin). The account's own ~/.config/dolphinrc wins over these.
+# Already Dolphin's defaults and kept as on Windows: Ctrl+N new window, Ctrl+T new tab, F2 rename, Alt+Up parent
+# folder, Backspace back, Ctrl+Shift+N new folder, Ctrl+L / Alt+D address bar, Alt+Enter properties, Delete to
+# Trash. Places, window layout (Information pane on) and the details view are seeded per account by riven-app-seed.
+[General]
+# Opens at Home every time, like File Explorer (no tabs restored from last time)
+RememberOpenedTabs=false
+# Address bar shows clickable folder names (breadcrumb); Ctrl+L or a click on empty space edits it
+EditableUrl=false
+ShowFullPath=false
+# Zip files open like folders
+BrowseThroughArchives=true
+ShowStatusBar=FullWidth
+ShowZoomSlider=true
+ShowToolTips=true
+OpenNewTabAfterLastTab=true
+
+# Details view rows the size of File Explorer's (Ctrl+wheel or the zoom slider make them bigger)
+[DetailsMode]
+IconSize=22
+PreviewSize=22

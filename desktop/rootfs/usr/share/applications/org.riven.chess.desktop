@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.knights presented as "Chess" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About. Computer opponent: GNU Chess.
+Type=Application
+Name=Chess
+GenericName=Board game
+Comment=Play chess against the computer or a friend
+Icon=riven-chess
+Exec=knights %U
+TryExec=knights
+Terminal=false
+Categories=Qt;KDE;Game;BoardGame;
+Keywords=chess;board game;knights;
+StartupNotify=true
+StartupWMClass=org.kde.knights
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.knights

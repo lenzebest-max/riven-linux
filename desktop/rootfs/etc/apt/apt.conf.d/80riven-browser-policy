@@ -1,0 +1,2 @@
+// RIVEN: keep LibreWolf's policy merged with RIVEN's after every package change (riven-browser-policy).
+DPkg::Post-Invoke { "if [ -x /usr/lib/riven/riven-browser-policy ]; then /usr/lib/riven/riven-browser-policy >/dev/null 2>&1 || true; fi"; };

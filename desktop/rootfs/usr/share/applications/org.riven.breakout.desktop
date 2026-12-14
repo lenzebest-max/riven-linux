@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kbreakout presented as "Breakout" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Breakout
+GenericName=Arcade game
+Comment=Bounce the ball and break every brick
+Icon=riven-breakout
+Exec=kbreakout
+TryExec=kbreakout
+Terminal=false
+Categories=Qt;KDE;Game;ArcadeGame;
+Keywords=breakout;bricks;arcade;ball;kbreakout;
+StartupNotify=true
+StartupWMClass=org.kde.kbreakout
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kbreakout

@@ -1,0 +1,4 @@
+usr/lib/riven/riven-live-setup
+usr/lib/systemd/system/riven-live-setup.service
+usr/lib/riven/live
+usr/share/applications/org.riven.save-report.desktop

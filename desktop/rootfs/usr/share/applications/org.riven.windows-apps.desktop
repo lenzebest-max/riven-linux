@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Windows app (Wine)
+Comment=Run Windows programs on RIVEN
+Exec=/usr/lib/riven/riven-run-windows %f
+Icon=wine
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-shortcut;application/x-bat;application/vnd.microsoft.portable-executable;

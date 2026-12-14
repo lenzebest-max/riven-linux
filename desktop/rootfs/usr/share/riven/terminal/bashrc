@@ -1,0 +1,162 @@
+# RIVEN terminal for interactive bash: the segmented prompt, the welcome splash (fastfetch) and the
+# one-time theme defaults for btop and cava. Loaded by /etc/profile.d/riven-terminal.sh.
+# Everything here is pure bash: drawing a prompt starts no programs (no git, no date, no tput).
+#
+# Turn off, for one account (create the file) or for every account (same name in /etc/riven/terminal/):
+#   ~/.config/riven/terminal/no-splash   no welcome splash when a terminal opens
+#   ~/.config/riven/terminal/no-intro    splash without the logo drawing itself in first
+#   ~/.config/riven/terminal/no-prompt   keep bash's / your own PS1
+# Extras: riven-ascii (small animations, the Leviathan first), riven-rice ("Neon Terminal" in the app
+# menu: tiled panes).
+# Prompt strings are single-quoted on purpose: bash expands them each time it draws the prompt.
+# shellcheck shell=bash disable=SC2016
+
+[ -n "${BASH_VERSION:-}" ] || return 0
+case $- in *i*) ;; *) return 0 ;; esac
+[ -z "${_riven_term_loaded:-}" ] || return 0
+_riven_term_loaded=1
+
+_riven_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/riven/terminal"
+_riven_off() { [ -e "$_riven_cfg/no-$1" ] || [ -e "/etc/riven/terminal/no-$1" ]; }
+
+# First terminal of an account: RIVEN themes for btop and cava, Konsole profile migration (once).
+if [ ! -e "${XDG_STATE_HOME:-$HOME/.local/state}/riven/terminal-v1" ] && [ -x /usr/lib/riven/riven-terminal-seed ]; then
+  /usr/lib/riven/riven-terminal-seed >/dev/null 2>&1
+fi
+
+# Colours: 24-bit where the terminal has it (Konsole and most emulators), the 16 ANSI colours on the
+# Linux console. Values are SGR parameter lists.
+if [ -n "${KONSOLE_VERSION:-}" ] || [ "${COLORTERM:-}" = truecolor ] || [ "${COLORTERM:-}" = 24bit ]; then
+  _rv_c_id='48;2;113;59;222;38;2;255;255;255'      # Royal Violet block, white text
+  _rv_c_root='48;2;255;100;112;38;2;9;9;15'         # root: the danger colour
+  _rv_c_dir='48;2;31;31;44;38;2;232;229;240'        # Graphite, Silver
+  _rv_c_git='48;2;40;40;56;38;2;168;121;255'        # raised Graphite, Lavender
+  _rv_c_env='48;2;40;40;56;38;2;92;210;230'
+  _rv_c_err='48;2;255;100;112;38;2;9;9;15'
+  _rv_c_time='48;2;31;31;44;38;2;230;194;106'
+  _rv_c_mark='38;2;168;121;255'
+else
+  _rv_c_id='45;97' _rv_c_root='41;97' _rv_c_dir='40;97' _rv_c_git='40;95' _rv_c_env='40;96'
+  _rv_c_err='41;97' _rv_c_time='40;93' _rv_c_mark='95'
+fi
+# Konsole understands semantic prompt marks (OSC 133): it can then select a command's output and
+# marks failed commands. Other terminals ignore them; the Linux console would print them.
+if [ "${TERM:-}" != linux ] && [ "${TERM:-}" != dumb ]; then
+  _rv_osc=1
+else
+  _rv_osc=
+fi
+
+# Git branch without running git: find .git upwards and read HEAD.
+_riven_git() {
+  _rv_branch=
+  local d=$PWD g h
+  while :; do
+    if [ -e "$d/.git" ]; then g=$d/.git; break; fi
+    [ -n "$d" ] || return 0
+    d=${d%/*}
+  done
+  if [ -f "$g" ]; then                                  # worktree / submodule: "gitdir: <path>"
+    read -r h < "$g" 2>/dev/null || return 0
+    g=${h#gitdir: }
+    case $g in /*) ;; *) g=$d/$g ;; esac
+  fi
+  [ -r "$g/HEAD" ] || return 0
+  read -r h < "$g/HEAD" 2>/dev/null || return 0
+  case $h in
+    'ref: refs/heads/'*) _rv_branch=${h#ref: refs/heads/} ;;
+    'ref: '*) _rv_branch=${h#ref: } ;;
+    *) _rv_branch=${h:0:7} ;;                         # detached HEAD: short commit id
+  esac
+}
+
+# Working directory: ~ for home, at most the last three folders.
+_riven_dir() {
+  local p=$PWD rest n=0
+  case $p in
+    "$HOME") p='~' ;;
+    "$HOME"/*) [ "$HOME" != / ] && p="~${p#"$HOME"}" ;;
+  esac
+  rest=$p
+  while [[ $rest == */* ]]; do rest=${rest#*/}; n=$((n + 1)); done
+  if [ "$n" -gt 3 ]; then
+    rest=$p
+    while [ "$n" -gt 2 ]; do rest=${rest#*/}; n=$((n - 1)); done
+    p="…/$rest"
+  fi
+  _rv_dir=$p
+}
+
+_riven_prompt() {
+  local e=$? now ms s
+  [ -n "$_rv_osc" ] && printf '\e]133;D;%s\a' "$e"
+
+  _rv_time=
+  if [ -n "${_rv_t0:-}" ]; then
+    now=${EPOCHREALTIME/[.,]/}
+    ms=$(( (now - _rv_t0) / 1000 ))
+    _rv_t0=
+    if [ "$ms" -ge 2000 ]; then
+      s=$((ms / 1000))
+      if [ "$s" -ge 60 ]; then _rv_time="$((s / 60))m $((s % 60))s"; else _rv_time="$s.$(( (ms % 1000) / 100 ))s"; fi
+    fi
+  fi
+  _riven_git
+  _riven_dir
+
+  local o='\[\e[' m='m\]' p=''
+  [ -n "$_rv_osc" ] && p+='\[\e]133;A\a\]'
+  if [ "$EUID" -eq 0 ]; then p+="$o${_rv_c_root}$m"; else p+="$o${_rv_c_id}$m"; fi
+  p+=' ${_rv_who} '
+  [ -n "${VIRTUAL_ENV:-}" ] && p+="$o${_rv_c_env}$m"' ${VIRTUAL_ENV##*/} '
+  p+="$o${_rv_c_dir}$m"' ${_rv_dir} '
+  [ -n "$_rv_branch" ] && p+="$o${_rv_c_git}$m"' ⎇ ${_rv_branch} '
+  [ "$e" -ne 0 ] && p+="$o${_rv_c_err}$m ✗ $e "
+  [ -n "$_rv_time" ] && p+="$o${_rv_c_time}$m"' ${_rv_time} '
+  p+="$o"'0'"$m $o${_rv_c_mark}$m›$o"'0'"$m "
+  [ -n "$_rv_osc" ] && p+='\[\e]133;B\a\]'
+  PS1=$p
+  return "$e"
+}
+
+# Who: the account name; user@host over SSH.
+if [ -n "${SSH_CONNECTION:-}" ]; then _rv_who="${USER:-$(id -un)}@${HOSTNAME%%.*}"; else _rv_who=${USER:-$(id -un)}; fi
+
+if ! _riven_off prompt; then
+  # PS0 is shown when a command starts: note the time (an arithmetic side effect, no subshell) and
+  # tell Konsole where the command's output begins.
+  PS0='${PS1:0:$((_rv_t0=${EPOCHREALTIME/[.,]/},0))}'
+  [ -n "$_rv_osc" ] && PS0='\e]133;C\a'$PS0
+  PS2='\[\e['"${_rv_c_mark}"'m\]· \[\e[0m\]'
+  case ";${PROMPT_COMMAND:-};" in
+    *";_riven_prompt;"*) ;;
+    *) PROMPT_COMMAND="_riven_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+  esac
+fi
+
+# Welcome splash: in the first terminal of a sign-in only (a marker in the session's runtime folder,
+# which is emptied at sign-out; shells started inside it inherit RIVEN_SPLASH_SHOWN), only in a
+# window big enough for it (not in Dolphin's small terminal panel), never on the Linux console.
+_rv_mark=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/riven-terminal-splash}
+if [ -z "${RIVEN_SPLASH_SHOWN:-}" ] && [ -t 1 ] && [ -n "$_rv_osc" ] && ! _riven_off splash &&
+   { [ -z "$_rv_mark" ] || [ ! -e "$_rv_mark" ]; }; then
+  _rv_rows=0 _rv_cols=0
+  read -r _rv_rows _rv_cols < <(stty size 2>/dev/null)
+  if [ "${_rv_rows:-0}" -ge 18 ] && [ "${_rv_cols:-0}" -ge 72 ]; then
+    export RIVEN_SPLASH_SHOWN=1
+    [ -n "$_rv_mark" ] && : > "$_rv_mark" 2>/dev/null
+    if command -v fastfetch >/dev/null 2>&1; then
+      if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch/config.jsonc" ]; then
+        fastfetch                     # your own fastfetch setup wins
+      else
+        # The Leviathan draws itself in (under a second) right where fastfetch then prints it.
+        if [ "${_rv_rows:-0}" -ge 24 ] && ! _riven_off intro && command -v riven-ascii >/dev/null 2>&1; then
+          riven-ascii --intro 2>/dev/null
+        fi
+        fastfetch --config /usr/share/riven/terminal/fastfetch.jsonc
+      fi
+    fi
+  fi
+  unset _rv_rows _rv_cols
+fi
+unset _rv_mark

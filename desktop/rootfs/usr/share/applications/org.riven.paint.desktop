@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kolourpaint presented as "Paint" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Paint
+GenericName=Drawing
+Comment=Draw and edit pictures
+Icon=riven-paint
+Exec=kolourpaint %u
+TryExec=kolourpaint
+Terminal=false
+Categories=Qt;KDE;Graphics;2DGraphics;RasterGraphics;
+Keywords=paint;draw;drawing;picture;image editor;kolourpaint;
+StartupNotify=true
+StartupWMClass=org.kde.kolourpaint
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kolourpaint

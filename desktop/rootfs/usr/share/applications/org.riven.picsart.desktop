@@ -1,0 +1,18 @@
+[Desktop Entry]
+# RIVEN web app: Picsart's official web editor (https://picsart.com/create/editor) in its own LibreWolf window
+# with its own profile, so the sign-in is kept (/usr/lib/riven/riven-webapp, /usr/share/riven/webapps/picsart.conf).
+# Picsart has no Linux program. Icon: Picsart's own logo, as published on picsart.com.
+Type=Application
+Name=Picsart
+GenericName=Photo editor
+Comment=Picsart's online photo editor: effects, collages, background remover (needs internet)
+Icon=org.riven.picsart
+Exec=/usr/lib/riven/riven-webapp picsart
+TryExec=librewolf
+Terminal=false
+Categories=Graphics;Photography;2DGraphics;X-RIVEN-WebApp;
+Keywords=picsart;photo;picture;image;editor;collage;background remover;retouch;stickers;filters;
+StartupNotify=true
+StartupWMClass=org.riven.picsart
+OnlyShowIn=RIVEN;
+X-RIVEN-WebApp=true

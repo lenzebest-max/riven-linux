@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RIVEN
+Comment=The RIVEN desktop (KWin + RIVEN Shell)
+Exec=/usr/lib/riven/riven-session
+TryExec=/usr/bin/riven-shell
+DesktopNames=RIVEN;KDE
+X-KDE-PluginInfo-Version=1.0.0

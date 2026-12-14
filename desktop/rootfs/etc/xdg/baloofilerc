@@ -1,0 +1,15 @@
+# RIVEN defaults for Baloo, KDE's file indexer (only Dolphin's search uses it; RIVEN's own search
+# in the launcher does not).
+# Off by default (2026-12-12, docs/maintenance/performance-notes.md P3): RIVEN has no Plasma, so
+# Debian's kde-baloo.service could never start (its ExecCondition helper, kde-systemd-start-condition,
+# is part of plasma-workspace), yet "enabled" here made Dolphin search an index that was never built
+# and find nothing. Off, Dolphin searches the folder itself by file name, with nothing running in the
+# background and no index filling the disk. If indexing is turned on again, the settings below keep
+# it light: file names only, and caches, Trash, game libraries and Flatpak app data are skipped.
+[Basic Settings]
+Indexing-Enabled=false
+
+[General]
+only basic indexing=true
+index hidden folders=false
+exclude folders[$e]=$HOME/.cache/,$HOME/.local/share/Trash/,$HOME/.local/share/Steam/,$HOME/.steam/,$HOME/.var/,$HOME/snap/

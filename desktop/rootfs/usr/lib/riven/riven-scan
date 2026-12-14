@@ -1,0 +1,649 @@
+#!/usr/bin/python3
+"""riven-scan: the RIVEN Security Center scanner.
+
+Engines
+  clamav       ClamAV signatures (viruses, trojans, ransomware, test files)
+  yara         RIVEN's own YARA rules: crypto-miners, miner configs, in-browser miners,
+               web shells, reverse shells, the EICAR test file (works without internet)
+  miners       running crypto-miners: known names, stratum URLs, connections to mining
+               pools, executables deleted from disk or running from /tmp and /dev/shm
+  persistence  suspicious autostart: cron jobs piping downloads into a shell,
+               /etc/ld.so.preload, autostart/systemd entries running from /tmp
+  rootkit      rkhunter + chkrootkit (full scan, as root)
+
+Commands (add --json for one JSON object per line, used by the Security Center)
+  scan --profile quick|home|full|custom [--path P ...]
+  miners                     only the running-process check (fast, used by the watcher)
+  quarantine PATH [--detection NAME]
+  restore ID | delete ID | list
+  remove PATH                delete a file directly (never package-owned files)
+  kill PID --name COMM       end a process (checks it is still the same program)
+  update                     refresh ClamAV signatures (freshclam)
+
+As a normal user it scans and quarantines inside your own files
+(~/.local/share/riven/quarantine). Through pkexec (polkit action org.riven.security)
+it scans the whole system and uses /var/lib/riven/quarantine.
+Nothing is ever uploaded: files and hashes stay on this computer.
+"""
+import argparse, hashlib, json, os, pwd, re, shutil, signal, stat, subprocess, sys, tempfile, time, uuid
+from pathlib import Path
+
+IS_ROOT = os.geteuid() == 0
+HOME = Path(os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir)
+RULES = Path(os.environ.get("RIVEN_SCAN_RULES", "/usr/share/riven/security/yara/riven.yar"))
+STATE = Path(os.environ.get("RIVEN_SCAN_STATE") or ("/var/lib/riven/security" if IS_ROOT else HOME / ".local/state/riven/security"))
+QDIR = Path("/var/lib/riven/quarantine") if IS_ROOT else HOME / ".local/share/riven/quarantine"
+EXCLUDE = ["/proc", "/sys", "/dev", "/run", "/snapshots", "/.snapshots", "/var/lib/riven/quarantine",
+           "/var/lib/clamav", "/var/cache/apt/archives", "/var/lib/flatpak/repo", "/tmp/.X11-unix"]
+MAX_SIZE = 96 * 1024 * 1024
+PROTECTED = ("/usr/", "/bin/", "/sbin/", "/lib", "/boot/", "/etc/", "/var/lib/dpkg/")
+
+MINER_NAMES = {"xmrig", "xmr-stak", "xmr-stak-rx", "minerd", "cpuminer", "cpuminer-opt", "ccminer", "ethminer",
+               "nbminer", "t-rex", "lolminer", "phoenixminer", "nanominer", "gminer", "teamredminer", "srbminer",
+               "srbminer-multi", "bzminer", "rigel", "kawpowminer", "cgminer", "bfgminer", "xmrigdaemon", "kdevtmpfsi",
+               "kinsing", "sysrv", "xmrminer"}
+POOL_PORTS = {3333, 3334, 4444, 5555, 6666, 7777, 9999, 10128, 10343, 14433, 14444, 17777, 20535, 20580, 45560, 45700}
+POOL_HINTS = ("supportxmr", "nanopool", "minexmr", "moneroocean", "hashvault", "c3pool", "2miners", "f2pool",
+              "nicehash", "herominers", "unmineable", "ethermine", "xmrpool", "p2pool", "monero", "minergate")
+SUSPECT_DIRS = ("/tmp/", "/var/tmp/", "/dev/shm/")
+
+
+class ScanError(Exception):
+    pass
+
+
+# ----------------------------------------------------------------------------- output
+JSON = False
+
+
+def emit(**ev):
+    if JSON:
+        print(json.dumps(ev), flush=True)
+    else:
+        t = ev.get("type")
+        if t == "finding":
+            print(f"[{ev['severity'].upper():6}] {ev['engine']:11} {ev.get('path') or ('pid ' + str(ev.get('pid')))}  {ev['name']}", flush=True)
+        elif t == "engine":
+            print(f"engine {ev['name']}: {'ready' if ev['available'] else 'unavailable'} {ev.get('detail', '')}", flush=True)
+        elif t == "stage":
+            print(f"-- {ev['label']}", flush=True)
+        elif t in ("done", "info", "error"):
+            print(ev.get("message") or json.dumps(ev), flush=True)
+
+
+# ----------------------------------------------------------------------------- parsers
+_FOUND = re.compile(r"^(.*): (\S+) FOUND$")
+
+
+def parse_clamscan_line(line):
+    m = _FOUND.match(line.strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
+def parse_clamscan_scanning(line):
+    return line[len("Scanning "):].strip() if line.startswith("Scanning ") else None
+
+
+def parse_yara_line(line):
+    m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*) (/.+)$", line.strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
+_SS = re.compile(r"\s(\S+):(\d+)\s+users:\(\(\"([^\"]+)\",pid=(\d+)")
+
+
+def parse_ss(text):
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 5:
+            continue
+        m = _SS.search(" " + " ".join(parts[4:]))
+        if not m:
+            continue
+        addr = m.group(1).strip("[]")
+        out.append((int(m.group(4)), m.group(3), addr, int(m.group(2))))
+    return out
+
+
+# ----------------------------------------------------------------------------- file walk
+def walk_files(paths, exclude=EXCLUDE, max_size=MAX_SIZE):
+    ex = [e.rstrip("/") for e in exclude]
+    def skipped(p):
+        return any(p == e or p.startswith(e + "/") for e in ex)
+    for top in paths:
+        top = os.path.abspath(top)
+        if skipped(top) or not os.path.lexists(top):
+            continue
+        if os.path.isfile(top) and not os.path.islink(top):
+            if os.path.getsize(top) <= max_size:
+                yield top
+            continue
+        for dirpath, dirnames, filenames in os.walk(top, onerror=lambda e: None):
+            dirnames[:] = sorted(d for d in dirnames if not skipped(os.path.join(dirpath, d)) and not os.path.islink(os.path.join(dirpath, d)))
+            for name in sorted(filenames):
+                p = os.path.join(dirpath, name)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_size <= max_size:
+                    yield p
+
+
+# ----------------------------------------------------------------------------- engines
+def _read(p, binary=False):
+    try:
+        return Path(p).read_bytes() if binary else Path(p).read_text(errors="replace")
+    except OSError:
+        return b"" if binary else ""
+
+
+def find_miners(proc_root=Path("/proc"), ss_output=None):
+    """Running crypto-miners. Returns finding dicts (engine 'miners')."""
+    if ss_output is None:
+        try:
+            ss_output = subprocess.run(["ss", "-tnpH"], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            ss_output = ""
+    pool_conns = {}
+    for pid, comm, addr, port in parse_ss(ss_output):
+        if port in POOL_PORTS:
+            pool_conns.setdefault(pid, []).append(f"{addr}:{port}")
+    found = []
+    for d in sorted(Path(proc_root).iterdir(), key=lambda x: x.name):
+        if not d.name.isdigit():
+            continue
+        pid = int(d.name)
+        comm = _read(d / "comm").strip()
+        cmd = _read(d / "cmdline", True).replace(b"\0", b" ").decode(errors="replace").strip()
+        try:
+            exe = os.readlink(d / "exe")
+        except OSError:
+            exe = ""
+        reasons, score = [], 0
+        base = os.path.basename(exe.replace(" (deleted)", "")).lower()
+        if comm.lower() in MINER_NAMES or base in MINER_NAMES:
+            reasons.append(f"known miner program ({comm or base})"); score += 3
+        low = cmd.lower()
+        if "stratum+tcp://" in low or "stratum+ssl://" in low or "stratum2+" in low:
+            reasons.append("mining pool address (stratum) in its command line"); score += 3
+        if "--donate-level" in low or "--randomx" in low or " -a rx/0" in low or "cryptonight" in low:
+            reasons.append("miner options in its command line"); score += 2
+        if any(h in low for h in POOL_HINTS) and ("-o " in low or "--url" in low or "pool" in low):
+            reasons.append("mining pool name in its command line"); score += 2
+        if exe.endswith(" (deleted)") and any(exe.startswith(s) for s in SUSPECT_DIRS + ("/home/",)):
+            reasons.append(f"program file was deleted after starting ({exe})"); score += 2
+        elif exe.startswith(SUSPECT_DIRS):
+            reasons.append(f"runs from a temporary folder ({exe})"); score += 1
+        if pid in pool_conns:
+            reasons.append("connected to a mining-pool port: " + ", ".join(pool_conns[pid])); score += 2
+        if score >= 2:
+            found.append(dict(engine="miners", severity="high" if score >= 3 else "medium", pid=pid, name=comm or base,
+                              path=exe.replace(" (deleted)", "") or None, detail=cmd[:300], reasons=reasons,
+                              actions=["kill"] + (["quarantine"] if exe and not exe.endswith(" (deleted)") else [])))
+    return found
+
+
+_PERSIST = [
+    (re.compile(r"(curl|wget)[^|;\n]*\|\s*(ba|da|z)?sh\b"), "downloads a script and runs it"),
+    (re.compile(r"base64\s+(-d|--decode)[^|\n]*\|\s*(ba|da)?sh"), "runs hidden (base64) commands"),
+    (re.compile(r"/dev/tcp/\d"), "opens a raw network shell"),
+    (re.compile(r"(^|[\s=\"'])(/tmp|/dev/shm|/var/tmp)/\S+"), "starts a program from a temporary folder"),
+    (re.compile(r"stratum\+(tcp|ssl)://|xmrig|--donate-level", re.I), "starts a crypto-miner"),
+]
+
+
+def find_persistence(root=Path("/"), homes=None):
+    root = Path(root)
+    if homes is None:
+        homes = [Path(p.pw_dir) for p in pwd.getpwall() if p.pw_uid >= 1000 and p.pw_dir.startswith("/home/")] if IS_ROOT else [HOME]
+    candidates = [root / "etc/crontab"] + sorted((root / "etc").glob("cron.*/*")) + sorted((root / "var/spool/cron/crontabs").glob("*"))
+    candidates += sorted((root / "etc/systemd/system").glob("*.service")) + sorted((root / "etc/xdg/autostart").glob("*.desktop"))
+    for h in homes:
+        h = Path(h)
+        candidates += sorted((h / ".config/autostart").glob("*.desktop")) + sorted((h / ".config/systemd/user").glob("*.service"))
+        candidates += [h / ".bashrc", h / ".profile"]
+    found = []
+    pre = root / "etc/ld.so.preload"
+    if pre.exists() and _read(pre).strip():
+        found.append(dict(engine="persistence", severity="high", path=str(pre), name="RIVEN.Persistence.LdPreload",
+                          detail="Libraries forced into every program: " + _read(pre).strip()[:200],
+                          reasons=["/etc/ld.so.preload is used by rootkits to hide themselves"], actions=["review"]))
+    for f in candidates:
+        if not f.is_file():
+            continue
+        text = _read(f)
+        for line in text.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            hits = [why for rx, why in _PERSIST if rx.search(line)]
+            if hits:
+                found.append(dict(engine="persistence", severity="high" if len(hits) > 1 or "miner" in hits[0] else "medium",
+                                  path=str(f), name="RIVEN.Persistence.Autostart", detail=line.strip()[:300], reasons=hits,
+                                  actions=["quarantine", "review"]))
+                break
+    return found
+
+
+def clamav_available():
+    if os.environ.get("RIVEN_SCAN_NO_CLAMAV"):
+        return False, "disabled"
+    if not shutil.which("clamscan"):
+        return False, "ClamAV is not installed"
+    db = Path("/var/lib/clamav")
+    if not any(db.glob("*.c[lv]d")):
+        return False, "no virus signatures yet: run an update (needs internet once)"
+    newest = max((p.stat().st_mtime for p in db.glob("*.c[lv]d")), default=0)
+    return True, "signatures from " + time.strftime("%Y-%m-%d", time.localtime(newest))
+
+
+def run_clamav(listfile, total, on_progress):
+    hits = []
+    cmd = ["clamscan", "--verbose", "--no-summary", "--stdout", "--file-list=" + listfile,
+           "--max-filesize=96M", "--max-scansize=200M", "--alert-encrypted=no"]
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace") as p:
+        n = 0
+        for line in p.stdout:
+            s = parse_clamscan_scanning(line)
+            if s:
+                n += 1
+                if n % 50 == 0 or n == total:
+                    on_progress(n, s)
+                continue
+            f = parse_clamscan_line(line)
+            if f:
+                hits.append(dict(engine="clamav", severity="high", path=f[0], name=f[1], detail="ClamAV signature match",
+                                 reasons=["matches a known malware signature"], actions=["quarantine", "delete"]))
+    return hits
+
+
+def run_yara(listfile):
+    if not shutil.which("yara") or not RULES.exists():
+        return None
+    p = subprocess.run(["yara", "-w", "--scan-list", str(RULES), listfile], capture_output=True, text=True, errors="replace")
+    hits, seen = [], set()
+    for line in p.stdout.splitlines():
+        r = parse_yara_line(line)
+        # Security toolkits and documentation under /usr and /opt legitimately contain
+        # reverse-shell and web-shell examples; only miners and the test file count there.
+        if r and r[1].startswith(("/usr/", "/opt/")) and r[0] in ("RIVEN_Reverse_Shell", "RIVEN_Webshell_PHP"):
+            continue
+        if r and r[1] not in seen:
+            seen.add(r[1])
+            sev = "high" if "Miner" in r[0] or "Eicar" in r[0] or "Webshell" in r[0] else "medium"
+            hits.append(dict(engine="yara", severity=sev, path=r[1], name="RIVEN." + r[0].replace("RIVEN_", "").replace("_", "."),
+                             detail="RIVEN rule " + r[0], reasons=[RULE_TEXT.get(r[0], "matches a RIVEN detection rule")],
+                             actions=["quarantine", "delete"]))
+    return hits
+
+
+RULE_TEXT = {
+    "RIVEN_Eicar_Test": "the harmless standard antivirus test file",
+    "RIVEN_Miner_Config": "configuration file of a crypto-miner",
+    "RIVEN_Miner_Binary": "crypto-miner program",
+    "RIVEN_Miner_Script": "script that downloads or starts a crypto-miner",
+    "RIVEN_Web_Miner": "web page that mines cryptocurrency in the browser",
+    "RIVEN_Reverse_Shell": "gives someone remote control of a shell",
+    "RIVEN_Webshell_PHP": "PHP web shell (remote control of a web server)",
+}
+
+
+def run_rootkit():
+    hits = []
+    if shutil.which("rkhunter"):
+        p = subprocess.run(["rkhunter", "--check", "--sk", "--nocolors", "--rwo"], capture_output=True, text=True, errors="replace")
+        for line in p.stdout.splitlines():
+            if line.startswith("Warning:"):
+                hits.append(dict(engine="rootkit", severity="medium", path=None, name="rkhunter", detail=line[8:].strip()[:300],
+                                 reasons=["rkhunter warning: review it, many are harmless after updates"], actions=["review"]))
+    if shutil.which("chkrootkit"):
+        p = subprocess.run(["chkrootkit", "-q"], capture_output=True, text=True, errors="replace")
+        for line in p.stdout.splitlines():
+            if "INFECTED" in line:
+                hits.append(dict(engine="rootkit", severity="high", path=None, name="chkrootkit", detail=line.strip()[:300],
+                                 reasons=["chkrootkit reports an infected system file"], actions=["review"]))
+    return hits
+
+
+# ----------------------------------------------------------------------------- scan
+def profile_paths(profile, extra):
+    homes = [Path(p.pw_dir) for p in pwd.getpwall() if p.pw_uid >= 1000 and p.pw_dir.startswith("/home/")] if IS_ROOT else [HOME]
+    if profile == "quick":
+        paths = ["/tmp", "/var/tmp", "/dev/shm"]
+        for h in homes:
+            paths += [str(h / d) for d in ("Downloads", "Desktop", ".local/bin", ".config/autostart", ".cache")]
+    elif profile == "home":
+        paths = [str(h) for h in homes] + ["/tmp", "/var/tmp"]
+    elif profile == "full":
+        paths = ["/"]
+    else:
+        paths = list(extra)
+        if not paths:
+            raise ScanError("custom scan needs --path")
+    return [p for p in paths if os.path.exists(p)]
+
+
+def scan(profile, extra=()):
+    t0 = time.time()
+    findings = []
+    def add(fs):
+        for f in fs:
+            f["id"] = hashlib.sha1(json.dumps([f["engine"], f.get("path"), f.get("pid"), f["name"]]).encode()).hexdigest()[:12]
+            findings.append(f)
+            emit(type="finding", **f)
+
+    paths = profile_paths(profile, extra)
+    emit(type="stage", stage="collect", label="Collecting files", paths=paths)
+    files = list(walk_files(paths))
+    exes = []
+    if profile != "custom":
+        for d in Path("/proc").iterdir():
+            if d.name.isdigit():
+                try:
+                    e = os.readlink(d / "exe")
+                except OSError:
+                    continue
+                if not e.endswith(" (deleted)") and os.path.isfile(e) and not e.startswith(("/usr/", "/bin/", "/sbin/", "/lib")):
+                    exes.append(e)
+    files = sorted(set(files) | set(exes))
+    total = len(files)
+    with tempfile.NamedTemporaryFile("w", delete=False, prefix="riven-scan-", suffix=".list") as lf:
+        lf.write("\n".join(files) + "\n")
+        listfile = lf.name
+    try:
+        ok, detail = clamav_available()
+        emit(type="engine", name="clamav", available=ok, detail=detail)
+        y_ok = bool(shutil.which("yara")) and RULES.exists()
+        emit(type="engine", name="yara", available=y_ok, detail="RIVEN rules" if y_ok else "yara not installed")
+        emit(type="stage", stage="files", label=f"Scanning {total} files", total=total)
+        if ok:
+            add(run_clamav(listfile, total, lambda n, p: emit(type="progress", done=n, total=total, file=p)))
+        if y_ok:
+            known = {f["path"] for f in findings}
+            add([h for h in (run_yara(listfile) or []) if h["path"] not in known])
+        emit(type="progress", done=total, total=total, file="")
+        if profile != "custom":
+            emit(type="stage", stage="miners", label="Checking running programs for crypto-miners")
+            add(find_miners())
+            emit(type="stage", stage="persistence", label="Checking startup entries")
+            add(find_persistence())
+        if profile == "full" and IS_ROOT:
+            emit(type="stage", stage="rootkit", label="Looking for rootkits")
+            add(run_rootkit())
+    finally:
+        os.unlink(listfile)
+    report = dict(time=int(time.time()), profile=profile, files=total, seconds=round(time.time() - t0, 1),
+                  findings=findings, root=IS_ROOT)
+    STATE.mkdir(parents=True, exist_ok=True)
+    (STATE / "last-scan.json").write_text(json.dumps(report, indent=1))
+    emit(type="done", findings=len(findings), files=total, seconds=report["seconds"],
+         message=f"Scanned {total} files in {report['seconds']} s: {len(findings)} finding(s).")
+    return findings
+
+
+# ----------------------------------------------------------------------------- actions
+def package_owner(path):
+    try:
+        p = subprocess.run(["dpkg-query", "-S", path], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if p.returncode == 0 and ":" in p.stdout:
+        return p.stdout.split(":", 1)[0].strip()
+    return None
+
+
+def _check_target(path, owner_of):
+    real = os.path.realpath(path)
+    if not os.path.isfile(real) or os.path.islink(path):
+        raise ScanError(f"{path} is not a regular file")
+    pkg = owner_of(real)
+    if pkg:
+        raise ScanError(f"{path} belongs to the package '{pkg}'. Reinstall it instead: sudo apt install --reinstall {pkg}")
+    if not IS_ROOT and not real.startswith(str(HOME) + "/") and not real.startswith(SUSPECT_DIRS):
+        raise ScanError(f"{path} is outside your home folder: use the Security Center's administrator action")
+    return real
+
+
+def _sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _open_dir(path):
+    """fd of directory `path`, refusing when any part of it was swapped for a symlink meanwhile."""
+    try:
+        dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError as e:
+        raise ScanError(f"{path}: {e.strerror}")
+    try:
+        actual = os.readlink(f"/proc/self/fd/{dfd}")
+    except OSError:
+        actual = None
+    if actual is not None and actual != os.path.realpath(path):
+        os.close(dfd)
+        raise ScanError(f"{path} changed while it was being handled: not touching it")
+    return dfd
+
+
+def _open_file(path):
+    """(dir_fd, name, fd, stat) for a regular file, opened without following symlinks."""
+    parent, name = os.path.split(path)
+    dfd = _open_dir(parent or "/")
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
+    except OSError as e:
+        os.close(dfd)
+        raise ScanError(f"{path} could not be opened safely ({e.strerror})")
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        os.close(fd); os.close(dfd)
+        raise ScanError(f"{path} is not a regular file")
+    return dfd, name, fd, st
+
+
+def _unlink_same(dfd, name, st):
+    """Removes `name` only if it is still the very file that was opened."""
+    try:
+        now = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+        raise ScanError(f"{name} was replaced while it was being handled: not deleting the new file")
+    os.unlink(name, dir_fd=dfd)
+
+
+def _copy_fd(src, dst):
+    h = hashlib.sha256()
+    os.lseek(src, 0, os.SEEK_SET)
+    while True:
+        b = os.read(src, 1 << 20)
+        if not b:
+            break
+        h.update(b)
+        view = memoryview(b)
+        while view:
+            view = view[os.write(dst, view):]
+    return h.hexdigest()
+
+
+def quarantine(path, detection="", qdir=None, owner_of=package_owner):
+    qdir = Path(qdir or QDIR)
+    real = _check_target(path, owner_of)
+    qid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    d = qdir / qid
+    dfd, name, fd, st = _open_file(real)
+    try:
+        d.mkdir(parents=True, mode=0o700)
+        os.chmod(qdir, 0o700)
+        out = os.open(d / "data", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            digest = _copy_fd(fd, out)
+            os.fchmod(out, 0)
+            os.utime(out, ns=(st.st_atime_ns, st.st_mtime_ns))
+        finally:
+            os.close(out)
+        meta = dict(id=qid, path=real, detection=detection, sha256=digest, size=st.st_size,
+                    mode=stat.S_IMODE(st.st_mode), uid=st.st_uid, gid=st.st_gid, mtime_ns=st.st_mtime_ns,
+                    time=int(time.time()))
+        (d / "meta.json").write_text(json.dumps(meta, indent=1))
+        _unlink_same(dfd, name, st)
+    except BaseException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+    finally:
+        os.close(fd); os.close(dfd)
+    return meta
+
+
+def list_quarantine(qdir=None):
+    qdir = Path(qdir or QDIR)
+    out = []
+    for m in sorted(qdir.glob("*/meta.json")) if qdir.exists() else []:
+        try:
+            out.append(json.loads(m.read_text()))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def _qitem(qid, qdir):
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", qid or ""):
+        raise ScanError("invalid quarantine id")
+    d = Path(qdir or QDIR) / qid
+    if not (d / "meta.json").exists():
+        raise ScanError(f"nothing in quarantine with id {qid}")
+    return d, json.loads((d / "meta.json").read_text())
+
+
+def restore(qid, qdir=None):
+    d, meta = _qitem(qid, qdir)
+    dest = Path(meta["path"])
+    if not dest.is_absolute() or ".." in dest.parts:
+        raise ScanError("the quarantine record has an invalid path")
+    if os.path.lexists(dest):
+        raise ScanError(f"{dest} exists again; move it away first")
+    if not dest.parent.is_dir():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+    if not IS_ROOT:
+        os.chmod(d / "data", 0o600)
+    src = os.open(d / "data", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    dfd = _open_dir(str(dest.parent))
+    try:
+        try:
+            out = os.open(dest.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=dfd)
+        except FileExistsError:
+            raise ScanError(f"{dest} exists again; move it away first")
+        try:
+            _copy_fd(src, out)
+            if IS_ROOT:
+                os.fchown(out, int(meta["uid"]), int(meta["gid"]))
+            os.fchmod(out, int(meta["mode"]) & 0o7777)
+            if meta.get("mtime_ns"):
+                os.utime(out, ns=(int(meta["mtime_ns"]), int(meta["mtime_ns"])))
+        except BaseException:
+            os.close(out)
+            os.unlink(dest.name, dir_fd=dfd)
+            raise
+        os.close(out)
+    finally:
+        os.close(src); os.close(dfd)
+    shutil.rmtree(d)
+    return meta
+
+
+def delete_quarantined(qid, qdir=None):
+    d, meta = _qitem(qid, qdir)
+    shutil.rmtree(d)
+    return meta
+
+
+def remove(path, owner_of=package_owner):
+    real = _check_target(path, owner_of)
+    if real.startswith(PROTECTED):
+        raise ScanError(f"{real} is a system path; quarantine it instead")
+    dfd, name, fd, st = _open_file(real)
+    try:
+        _unlink_same(dfd, name, st)
+    finally:
+        os.close(fd); os.close(dfd)
+
+
+def kill(pid, name):
+    comm = _read(f"/proc/{int(pid)}/comm").strip()
+    if not comm:
+        raise ScanError(f"process {pid} is not running any more")
+    if name and comm != name:
+        raise ScanError(f"process {pid} is now '{comm}', not '{name}': not ending it")
+    os.kill(int(pid), signal.SIGKILL)
+
+
+# ----------------------------------------------------------------------------- main
+def main(argv=None):
+    global JSON
+    ap = argparse.ArgumentParser(prog="riven-scan", description=__doc__.split("\n")[0])
+    ap.add_argument("--json", action="store_true", help="one JSON object per line")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("scan"); s.add_argument("--profile", choices=["quick", "home", "full", "custom"], default="quick"); s.add_argument("--path", action="append", default=[])
+    sub.add_parser("miners")
+    q = sub.add_parser("quarantine"); q.add_argument("path"); q.add_argument("--detection", default="")
+    for c in ("restore", "delete"):
+        sub.add_parser(c).add_argument("id")
+    sub.add_parser("list")
+    r = sub.add_parser("remove"); r.add_argument("path")
+    k = sub.add_parser("kill"); k.add_argument("pid", type=int); k.add_argument("--name", default="")
+    sub.add_parser("update")
+    for p in sub.choices.values():
+        p.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    JSON = a.json
+    try:
+        if a.cmd == "scan":
+            scan(a.profile, a.path)
+        elif a.cmd == "miners":
+            fs = find_miners()
+            for f in fs:
+                emit(type="finding", **f)
+            emit(type="done", findings=len(fs), message=f"{len(fs)} miner(s) running")
+        elif a.cmd == "quarantine":
+            m = quarantine(a.path, a.detection)
+            emit(type="done", action="quarantine", item=m, message=f"Quarantined {m['path']} as {m['id']}")
+        elif a.cmd == "restore":
+            m = restore(a.id)
+            emit(type="done", action="restore", item=m, message=f"Restored {m['path']}")
+        elif a.cmd == "delete":
+            m = delete_quarantined(a.id)
+            emit(type="done", action="delete", item=m, message=f"Deleted {m['path']} for good")
+        elif a.cmd == "list":
+            items = list_quarantine()
+            if JSON:
+                emit(type="quarantine", items=items)
+            else:
+                for m in items:
+                    print(f"{m['id']}  {m['detection'] or '-':32}  {m['path']}")
+        elif a.cmd == "remove":
+            remove(a.path)
+            emit(type="done", action="remove", path=a.path, message=f"Deleted {a.path}")
+        elif a.cmd == "kill":
+            kill(a.pid, a.name)
+            emit(type="done", action="kill", pid=a.pid, message=f"Ended process {a.pid}")
+        elif a.cmd == "update":
+            if not IS_ROOT:
+                raise ScanError("updating signatures needs administrator rights (pkexec riven-scan update)")
+            rc = subprocess.run(["systemctl", "start", "clamav-freshclam.service"]).returncode if shutil.which("systemctl") else 1
+            if rc != 0:
+                rc = subprocess.run(["freshclam", "--quiet"]).returncode
+            ok, detail = clamav_available()
+            emit(type="done", action="update", ok=ok, message=detail)
+            return 0 if ok else 1
+    except ScanError as e:
+        emit(type="error", message=str(e))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

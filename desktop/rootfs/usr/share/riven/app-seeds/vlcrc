@@ -1,0 +1,10 @@
+# RIVEN defaults for VLC media player, copied to ~/.config/vlc/vlcrc by riven-app-seed only when the account
+# has none (VLC fills in everything else itself, and its Preferences can change any of it).
+# VLC does not stop its first start with the "Privacy and Network Access Policy" question, and does not look
+# up album art or track details on the internet (VLC's own default once that question is answered "no").
+[qt]
+qt-privacy-ask=0
+qt-updates-notif=0
+
+[core]
+metadata-network-access=0

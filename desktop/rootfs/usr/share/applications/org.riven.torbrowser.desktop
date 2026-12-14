@@ -1,0 +1,18 @@
+[Desktop Entry]
+# RIVEN entry for Debian's torbrowser-launcher (it replaces torbrowser.desktop in RIVEN's app list).
+# The launcher downloads the official Tor Browser from the Tor Project, checks its signature and keeps it
+# up to date. RIVEN never changes or renames it: name and icon are the Tor Project's (trademark policy).
+Type=Application
+Name=Tor Browser
+GenericName=Private web browser
+Comment=Private browsing over the Tor network. Opens .onion sites. The first start downloads the official browser.
+Icon=torbrowser
+Exec=torbrowser-launcher %u
+TryExec=torbrowser-launcher
+Terminal=false
+Categories=Network;WebBrowser;
+Keywords=tor;onion;dark web;private;anonymous;privacy;browser;
+StartupNotify=true
+StartupWMClass=Tor Browser
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=torbrowser

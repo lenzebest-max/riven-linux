@@ -1,0 +1,117 @@
+#!/bin/bash
+# riven-recovery — RIVEN system snapshots and rollback (D-021).
+#
+#   riven-recovery status                 Btrfs/snapper state, one key=value per line
+#   riven-recovery create "description"   new snapshot of the system (@)
+#   riven-recovery delete N               delete snapshot N (never 0)
+#   riven-recovery restore N              make snapshot N the system on next boot
+#   riven-recovery restores               list saved pre-restore systems (for undo)
+#   riven-recovery undo NAME              switch back to a saved pre-restore system
+#   riven-recovery forget NAME            delete a saved pre-restore system
+#   riven-recovery apt-snapshots yes|no   automatic snapshots around apt transactions
+#   riven-recovery limit N                how many numbered snapshots to keep
+#
+# Personal files are never touched: /home, /var/log and /var/cache are separate
+# subvolumes outside the snapshots. Privileged verbs run through polkit
+# (org.riven.recovery) from the Recovery Center, or as root.
+set -euo pipefail
+CONF=/etc/snapper/configs/root
+die() { echo "riven-recovery: $*" >&2; exit 1; }
+need_root() { [[ $EUID -eq 0 ]] || die "this needs administrator rights (run with pkexec or sudo)"; }
+configured() { [[ -f $CONF ]] && mountpoint -q /.snapshots; }
+refresh_menu() { if [[ $EUID -eq 0 ]] && command -v update-grub >/dev/null; then update-grub >/dev/null 2>&1 || true; fi; }
+
+btrfs_device() {
+  # The device holding @snapshots is the system's Btrfs filesystem, also when
+  # booted into a snapshot (then / is an overlay).
+  findmnt -no SOURCE /.snapshots | sed 's/\[.*//'
+}
+
+TOP=""
+cleanup_top() { if [[ -n $TOP ]]; then umount "$TOP" 2>/dev/null || true; rmdir "$TOP" 2>/dev/null || true; fi; }
+with_top() {  # run "$@" with the Btrfs top level (subvolid=5) mounted at $TOP
+  TOP=$(mktemp -d /run/riven-recovery.XXXXXX)
+  trap cleanup_top EXIT
+  mount -o subvolid=5 "$(btrfs_device)" "$TOP"
+  "$@"
+}
+
+cmd=${1:-status}; shift || true
+case $cmd in
+  status)
+    echo "filesystem=$(stat -f -c %T /)"
+    echo "configured=$(configured && echo yes || echo no)"
+    booted=none
+    if grep -qw 'riven.snapshot=1' /proc/cmdline; then
+      booted=$(grep -o 'rootflags=subvol=@snapshots/[0-9]*' /proc/cmdline | grep -o '[0-9]*$' || echo unknown)
+    fi
+    echo "booted_snapshot=$booted"
+    if configured; then
+      if grep -q '^DISABLE_APT_SNAPSHOT="yes"' /etc/default/snapper 2>/dev/null; then echo "apt_snapshots=no"; else echo "apt_snapshots=yes"; fi
+      echo "limit=$(sed -n 's/^NUMBER_LIMIT="\([0-9]*\)".*/\1/p' $CONF)"
+    fi
+    ;;
+  create)
+    configured || die "snapshots are not configured on this system"
+    # One line, no control characters or commas (snapper's list output is CSV), at most 100
+    # characters; the Recovery Center and the boot menu show it as typed otherwise.
+    desc=$(printf '%s' "${1:-Manual snapshot}" | tr -d '[:cntrl:]' | tr ',' ';' | cut -c1-100)
+    snapper -c root create --type single --cleanup-algorithm number --print-number --description "${desc:-Manual snapshot}"
+    refresh_menu
+    ;;
+  delete)
+    configured || die "snapshots are not configured on this system"
+    n=${1:?snapshot number}; [[ $n =~ ^[1-9][0-9]*$ ]] || die "invalid snapshot number"
+    snapper -c root delete "$n"
+    refresh_menu
+    ;;
+  restore)
+    need_root; configured || die "snapshots are not configured on this system"
+    n=${1:?snapshot number}; [[ $n =~ ^[1-9][0-9]*$ ]] || die "invalid snapshot number"
+    do_restore() {
+      [[ -d $TOP/@snapshots/$n/snapshot ]] || die "snapshot $n does not exist"
+      [[ -d $TOP/@ ]] || die "no @ subvolume: this is not an RIVEN Btrfs layout"
+      local saved="@.riven-before-restore-$(date +%Y%m%d-%H%M%S)"
+      mv "$TOP/@" "$TOP/$saved"
+      if ! btrfs subvolume snapshot "$TOP/@snapshots/$n/snapshot" "$TOP/@" >/dev/null; then
+        mv "$TOP/$saved" "$TOP/@"
+        die "could not create the restored system; nothing was changed"
+      fi
+      echo "restored snapshot $n; the previous system is kept as $saved"
+      echo "Restart to use it. Personal files in /home were not changed."
+    }
+    with_top do_restore
+    ;;
+  restores)
+    need_root
+    list_saved() { find "$TOP" -maxdepth 1 -name '@.riven-before-restore-*' -printf '%f\n' | sort -r; }
+    with_top list_saved
+    ;;
+  undo|forget)
+    need_root
+    name=${1:?name}; [[ $name =~ ^@\.riven-before-restore-[0-9-]+$ ]] || die "invalid name"
+    do_it() {
+      [[ -d $TOP/$name ]] || die "$name does not exist"
+      if [[ $cmd == undo ]]; then
+        local cur="@.riven-before-restore-$(date +%Y%m%d-%H%M%S)"
+        mv "$TOP/@" "$TOP/$cur"; mv "$TOP/$name" "$TOP/@"
+        echo "switched back; the system you were running is kept as $cur. Restart to use it."
+      else
+        btrfs subvolume delete "$TOP/$name" >/dev/null; echo "deleted $name"
+      fi
+    }
+    with_top do_it
+    ;;
+  apt-snapshots)
+    need_root; v=${1:?yes|no}; [[ $v == yes || $v == no ]] || die "yes or no"
+    touch /etc/default/snapper
+    sed -i '/^DISABLE_APT_SNAPSHOT=/d' /etc/default/snapper
+    if [[ $v == no ]]; then echo 'DISABLE_APT_SNAPSHOT="yes"' >> /etc/default/snapper; fi
+    echo "apt_snapshots=$v"
+    ;;
+  limit)
+    need_root; n=${1:?number}; [[ $n =~ ^[0-9]+$ ]] && (( n >= 2 && n <= 50 )) || die "limit must be 2..50"
+    sed -i "s/^NUMBER_LIMIT=.*/NUMBER_LIMIT=\"$n\"/" $CONF; echo "limit=$n"
+    ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

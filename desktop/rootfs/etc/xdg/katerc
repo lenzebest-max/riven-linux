@@ -1,0 +1,21 @@
+# RIVEN defaults for the Code Editor (Kate). The account's own ~/.config/katerc wins over these.
+# Tabs, line numbers, code folding, minimap, indentation guides, JetBrains Mono 11; reopens the last session.
+[General]
+Tabbar Tab Limit=0
+Auto Hide Tabs=false
+Show Tabs Close Button=true
+Open New Tab To The Right Of Current=true
+Startup Session=last
+Show welcome view for new window=true
+
+[KTextEditor View]
+Dynamic Word Wrap=false
+Line Numbers=true
+Folding Bar=true
+Scroll Bar MiniMap=true
+Show Indentation Lines=true
+Show Word Count=false
+
+[KTextEditor Renderer]
+Text Font=JetBrains Mono,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+Auto Color Theme Selection=true

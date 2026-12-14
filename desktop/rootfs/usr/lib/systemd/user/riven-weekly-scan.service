@@ -1,0 +1,11 @@
+[Unit]
+Description=RIVEN Security: weekly quick malware scan
+
+[Service]
+Type=oneshot
+# Background slice (CPU weight 30 against 100 for apps), lowest CPU priority inside it and the idle
+# I/O class: the scan (and ClamAV loading its database) never gets ahead of what you are doing.
+Slice=background.slice
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/lib/riven/riven-security-watch weekly

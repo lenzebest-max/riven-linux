@@ -1,0 +1,88 @@
+/* RIVEN colours for GTK 4 / libadwaita apps: violet accent always, RIVEN's Midnight surfaces in dark mode.
+   Copied to ~/.config/gtk-4.0/gtk.css once by riven-app-seed (Store apps read it too); edit or delete freely.
+   The accent block at the end follows the accent colour picked in Control Center (the shell rewrites it).
+   libadwaita draws checked boxes, radios and switches with --accent-bg-color and a --accent-fg-color mark. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --window-bg-color: #171722;
+    --window-fg-color: #E8E5F0;
+    --view-bg-color: #13131C;
+    --view-fg-color: #E8E5F0;
+    --headerbar-bg-color: #101018;
+    --headerbar-fg-color: #E8E5F0;
+    --headerbar-backdrop-color: #101018;
+    --headerbar-shade-color: rgba(0, 0, 0, 0.36);
+    --sidebar-bg-color: #13131C;
+    --sidebar-fg-color: #E8E5F0;
+    --sidebar-backdrop-color: #13131C;
+    --secondary-sidebar-bg-color: #101018;
+    --card-bg-color: #1F1F2C;
+    --card-fg-color: #E8E5F0;
+    --dialog-bg-color: #1F1F2C;
+    --dialog-fg-color: #E8E5F0;
+    --popover-bg-color: #1F1F2C;
+    --popover-fg-color: #E8E5F0;
+    --thumbnail-bg-color: #1F1F2C;
+    --destructive-bg-color: #C8323F;
+    --destructive-color: #FF6470;
+    --success-color: #4FD1A1;
+    --warning-color: #E6C26A;
+    --error-color: #FF6470;
+  }
+}
+
+/* GTK 4 apps that use the Breeze theme instead of libadwaita (it reads kde-gtk-config's colour names) */
+@define-color theme_fg_color_breeze #E8E5F0;
+@define-color theme_text_color_breeze #E8E5F0;
+@define-color theme_bg_color_breeze #171722;
+@define-color theme_base_color_breeze #13131C;
+@define-color content_view_bg_breeze #13131C;
+@define-color theme_unfocused_fg_color_breeze #E8E5F0;
+@define-color theme_unfocused_text_color_breeze #E8E5F0;
+@define-color theme_unfocused_bg_color_breeze #171722;
+@define-color theme_unfocused_base_color_breeze #13131C;
+@define-color theme_button_background_normal_breeze #282838;
+@define-color theme_button_background_backdrop_breeze #282838;
+@define-color theme_button_foreground_normal_breeze #E8E5F0;
+@define-color borders_breeze #3A3950;
+@define-color unfocused_borders_breeze #3A3950;
+@define-color insensitive_fg_color_breeze #77748C;
+@define-color insensitive_base_fg_color_breeze #77748C;
+@define-color insensitive_bg_color_breeze #171722;
+@define-color insensitive_base_color_breeze #13131C;
+@define-color tooltip_text_breeze #E8E5F0;
+@define-color tooltip_background_breeze #1F1F2C;
+@define-color tooltip_border_breeze #3A3950;
+@define-color theme_titlebar_background_breeze #101018;
+@define-color theme_titlebar_foreground_breeze #E8E5F0;
+@define-color theme_titlebar_background_backdrop_breeze #101018;
+@define-color theme_titlebar_foreground_backdrop_breeze #A9A6B8;
+@define-color warning_color_breeze #E6C26A;
+@define-color success_color_breeze #4FD1A1;
+@define-color error_color_breeze #FF6470;
+@define-color theme_selected_bg_color_breeze @accent_bg_color;
+@define-color theme_selected_fg_color_breeze @accent_fg_color;
+@define-color theme_unfocused_selected_bg_color_breeze @accent_bg_color;
+@define-color theme_unfocused_selected_fg_color_breeze @accent_fg_color;
+@define-color theme_button_decoration_hover_breeze @accent_color;
+@define-color theme_button_decoration_focus_breeze @accent_color;
+@define-color theme_view_hover_decoration_color_breeze @accent_color;
+@define-color link_color_breeze @accent_color;
+
+/* riven-accent-begin: RIVEN rewrites this block when the accent colour changes; delete both marker lines to keep your own */
+:root {
+  --accent-bg-color: #713BDE;
+  --accent-fg-color: #F2F2F2;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent-color: #A879FF;
+  }
+}
+/* Named colours for GTK 4 apps without libadwaita and older libadwaita */
+@define-color accent_bg_color #713BDE;
+@define-color accent_fg_color #F2F2F2;
+@define-color accent_color #A879FF;
+@define-color theme_selected_bg_color #713BDE;
+@define-color theme_selected_fg_color #F2F2F2;
+/* riven-accent-end */

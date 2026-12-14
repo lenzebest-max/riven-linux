@@ -1,0 +1,262 @@
+#!/usr/bin/python3
+"""riven-privacy: the RIVEN Privacy Center back end.
+
+  riven-privacy status [--json]                       firewall, DNS, Tor, app firewall, MAC privacy
+  riven-privacy firewall on|off                        (administrator)
+  riven-privacy allow PORT/PROTO NAME                  open one port for incoming connections (administrator)
+  riven-privacy deny PORT/PROTO                        close it again (administrator)
+  riven-privacy dns PROVIDER                           encrypted DNS: system | quad9 | mullvad | mullvad-adblock |
+                                                       adguard | cloudflare (administrator)
+  riven-privacy install tor|appfirewall                Tor + Tor Browser launcher | OpenSnitch (administrator)
+  riven-privacy service tor|appfirewall on|off         start/stop them (administrator)
+  riven-privacy clear-traces                           recent-files history and thumbnails (your account)
+
+Every change is a fixed, validated action: nothing typed by the user reaches a shell.
+"""
+import argparse, json, os, pwd, re, shutil, subprocess, sys
+from pathlib import Path
+
+BASE_RULES = Path("/usr/share/riven/firewall/riven.nft")
+RULES_OUT = Path("/etc/riven/firewall.nft")
+ALLOW_FILE = Path("/etc/riven/firewall-allow.json")
+DNS_FILE = Path("/etc/systemd/resolved.conf.d/riven-dns.conf")
+
+DNS_PROVIDERS = {
+    "quad9": ("Quad9", ["9.9.9.9#dns.quad9.net", "149.112.112.112#dns.quad9.net", "2620:fe::fe#dns.quad9.net"]),
+    "mullvad": ("Mullvad", ["194.242.2.2#dns.mullvad.net", "2a07:e340::2#dns.mullvad.net"]),
+    "mullvad-adblock": ("Mullvad · blocks ads and trackers", ["194.242.2.3#adblock.dns.mullvad.net", "2a07:e340::3#adblock.dns.mullvad.net"]),
+    "adguard": ("AdGuard · blocks ads and trackers", ["94.140.14.14#dns.adguard-dns.com", "94.140.15.15#dns.adguard-dns.com"]),
+    "cloudflare": ("Cloudflare", ["1.1.1.1#cloudflare-dns.com", "1.0.0.1#cloudflare-dns.com", "2606:4700:4700::1111#cloudflare-dns.com"]),
+}
+FEATURES = {"tor": ["tor", "torbrowser-launcher"], "appfirewall": ["opensnitch", "python3-opensnitch-ui"]}
+SERVICES = {"tor": "tor.service", "appfirewall": "opensnitch.service"}
+
+
+class PrivacyError(Exception):
+    pass
+
+
+# ----------------------------------------------------------------------------- firewall
+def parse_rule(spec, name):
+    m = re.fullmatch(r"(\d{1,5})/(tcp|udp)", spec.strip())
+    if not m or not 1 <= int(m.group(1)) <= 65535:
+        raise PrivacyError(f"'{spec}' is not PORT/tcp or PORT/udp")
+    clean = re.sub(r"[^A-Za-z0-9 ._()+-]", "", name)
+    clean = re.sub(r" {2,}", " ", clean).strip()[:40] or "Allowed"
+    return {"port": int(m.group(1)), "proto": m.group(2), "name": clean}
+
+
+def ruleset(base, rules):
+    if not rules:
+        return base
+    lines = "".join(f'    {r["proto"]} dport {int(r["port"])} accept comment "{r["name"]}"\n' for r in rules)
+    i = base.index("chain input")
+    end = base.index("\n  }", i)                       # closing brace of the input chain
+    return base[:end + 1] + "    # Allowed in the Privacy Center\n" + lines + base[end + 1:]
+
+
+def load_rules():
+    try:
+        return json.loads(ALLOW_FILE.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def apply_firewall(rules):
+    RULES_OUT.parent.mkdir(parents=True, exist_ok=True)
+    ALLOW_FILE.write_text(json.dumps(rules, indent=1))
+    RULES_OUT.write_text(ruleset(BASE_RULES.read_text(), rules))
+    chk = subprocess.run(["nft", "-c", "-f", str(RULES_OUT)], capture_output=True, text=True)
+    if chk.returncode != 0:
+        RULES_OUT.unlink(missing_ok=True)
+        raise PrivacyError("firewall rules did not validate: " + chk.stderr.strip()[:200])
+    if subprocess.run(["systemctl", "is-active", "--quiet", "riven-firewall.service"]).returncode == 0:
+        subprocess.run(["systemctl", "restart", "riven-firewall.service"], check=True)
+
+
+# ----------------------------------------------------------------------------- DNS
+def dns_conf(provider):
+    if provider == "system":
+        return None
+    if provider not in DNS_PROVIDERS:
+        raise PrivacyError(f"unknown DNS provider {provider!r}")
+    name, servers = DNS_PROVIDERS[provider]
+    return (f"# RIVEN Privacy Center: encrypted DNS via {name} (provider id: {provider})\n"
+            "[Resolve]\n"
+            f"DNS={' '.join(servers)}\n"
+            "DNSOverTLS=yes\n"
+            "DNSSEC=allow-downgrade\n"
+            "Domains=~.\n")
+
+
+def current_dns(path=DNS_FILE):
+    try:
+        m = re.search(r"provider id: ([a-z0-9-]+)", Path(path).read_text())
+        return m.group(1) if m else "custom"
+    except OSError:
+        return "system"
+
+
+# ----------------------------------------------------------------------------- misc
+def feature_packages(name):
+    if name not in FEATURES:
+        raise PrivacyError(f"unknown feature {name!r}")
+    return FEATURES[name]
+
+
+def clear_traces(home):
+    home = Path(home)
+    n = 0
+    for f in (home / ".local/share/recently-used.xbel", home / ".local/share/RecentDocuments"):
+        if f.is_file():
+            f.unlink(); n += 1
+        elif f.is_dir():
+            shutil.rmtree(f); n += 1
+    th = home / ".cache/thumbnails"
+    if th.is_dir():
+        for p in th.rglob("*"):
+            if p.is_file():
+                p.unlink(); n += 1
+    return n
+
+
+def _active(unit):
+    try:
+        return subprocess.run(["systemctl", "is-active", "--quiet", unit]).returncode == 0
+    except OSError:
+        return False
+
+
+def _installed(pkg):
+    p = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Status}", pkg], capture_output=True, text=True)
+    return p.stdout.strip() == "installed"
+
+
+# ----------------------------------------------------------------------------- vault
+def vault_paths(home):
+    return Path(home) / ".local/share/riven/vault", Path(home) / "Vault"
+
+
+def vault_state(home):
+    c, m = vault_paths(home)
+    return dict(exists=(c / "gocryptfs.conf").exists(), unlocked=os.path.ismount(m), path=str(m), available=shutil.which("gocryptfs") is not None)
+
+
+def vault(action, home, password=""):
+    """Encrypted folder ~/Vault (gocryptfs, your account, no administrator). Locks itself after 15 idle minutes."""
+    c, m = vault_paths(home)
+    if not shutil.which("gocryptfs"):
+        raise PrivacyError("gocryptfs is not installed")
+    if action == "lock":
+        if os.path.ismount(m):
+            r = subprocess.run([shutil.which("fusermount3") or "fusermount", "-u", str(m)], capture_output=True, text=True)
+            if r.returncode != 0:
+                raise PrivacyError("Close the files that are open in the Vault first.")
+        return "Vault locked."
+    if action == "create":
+        if (c / "gocryptfs.conf").exists():
+            raise PrivacyError("You already have a Vault.")
+        if len(password) < 8:
+            raise PrivacyError("Use at least 8 characters for the Vault password.")
+        c.mkdir(parents=True, exist_ok=True); os.chmod(c, 0o700)
+        r = subprocess.run(["gocryptfs", "-init", "-q", str(c)], input=password + "\n", capture_output=True, text=True)
+        if r.returncode != 0:
+            raise PrivacyError("Could not create the Vault: " + (r.stderr or r.stdout).strip()[:160])
+    if os.path.ismount(m):
+        return "Vault already open."
+    m.mkdir(exist_ok=True)
+    r = subprocess.run(["gocryptfs", "-q", "-idle", "15m", str(c), str(m)], input=password + "\n", capture_output=True, text=True)
+    if r.returncode == 12:
+        raise PrivacyError("Wrong Vault password.")
+    if r.returncode != 0:
+        raise PrivacyError("Could not open the Vault: " + (r.stderr or r.stdout).strip()[:160])
+    return "Vault created and open: ~/Vault" if action == "create" else "Vault open: ~/Vault (locks itself after 15 idle minutes)"
+
+
+def status():
+    return dict(
+        firewall=_active("riven-firewall.service"), rules=load_rules(), dns=current_dns(),
+        dnsProviders=[{"id": "system", "name": "Your network's DNS (not encrypted)"}] + [{"id": k, "name": v[0]} for k, v in DNS_PROVIDERS.items()],
+        tor=dict(installed=_installed("tor"), active=_active("tor.service"), browser=_installed("torbrowser-launcher")),
+        appFirewall=dict(installed=_installed("opensnitch"), active=_active("opensnitch.service")),
+        macPrivacy=Path("/usr/lib/NetworkManager/conf.d/zz-riven-privacy.conf").exists(),
+        telemetry=False,
+        vault=vault_state(os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir),
+    )
+
+
+def require_root():
+    if os.geteuid() != 0:
+        raise PrivacyError("this change needs administrator rights (pkexec riven-privacy ...)")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="riven-privacy")
+    ap.add_argument("--json", action="store_true")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status"); sub.add_parser("clear-traces")
+    sub.add_parser("firewall").add_argument("state", choices=["on", "off"])
+    a_ = sub.add_parser("allow"); a_.add_argument("rule"); a_.add_argument("name")
+    sub.add_parser("deny").add_argument("rule")
+    sub.add_parser("dns").add_argument("provider")
+    sub.add_parser("install").add_argument("feature")
+    s_ = sub.add_parser("service"); s_.add_argument("feature"); s_.add_argument("state", choices=["on", "off"])
+    sub.add_parser("vault").add_argument("action", choices=["create", "unlock", "lock"])   # password on stdin
+    for sp in sub.choices.values():
+        sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    out = lambda o: print(json.dumps(o) if a.json else o, flush=True)
+    try:
+        if a.cmd == "status":
+            out(dict(type="status", **status()))
+        elif a.cmd == "vault":
+            pw = "" if a.action == "lock" else sys.stdin.readline().rstrip("\n")
+            out(dict(type="done", message=vault(a.action, os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir, pw)))
+        elif a.cmd == "clear-traces":
+            n = clear_traces(Path(os.environ.get("HOME") or pwd.getpwuid(os.getuid()).pw_dir))
+            out(dict(type="done", message=f"Cleared {n} item(s) of recent-files history and thumbnails."))
+        elif a.cmd == "firewall":
+            require_root()
+            verb = ["enable", "--now"] if a.state == "on" else ["disable", "--now"]
+            subprocess.run(["systemctl", *verb, "riven-firewall.service"], check=True)
+            out(dict(type="done", message="Firewall " + ("on: incoming connections are blocked" if a.state == "on" else "off")))
+        elif a.cmd in ("allow", "deny"):
+            require_root()
+            r = parse_rule(a.rule, getattr(a, "name", "x"))
+            rules = [x for x in load_rules() if not (x["port"] == r["port"] and x["proto"] == r["proto"])]
+            if a.cmd == "allow":
+                rules.append(r)
+            apply_firewall(rules)
+            out(dict(type="done", message=(f"Allowed {r['port']}/{r['proto']} ({r['name']})" if a.cmd == "allow" else f"Closed {r['port']}/{r['proto']}")))
+        elif a.cmd == "dns":
+            require_root()
+            conf = dns_conf(a.provider)
+            if conf is None:
+                DNS_FILE.unlink(missing_ok=True)
+            else:
+                DNS_FILE.parent.mkdir(parents=True, exist_ok=True)
+                DNS_FILE.write_text(conf)
+            subprocess.run(["systemctl", "restart", "systemd-resolved.service"], check=True)
+            out(dict(type="done", message="DNS: " + ("your network's servers" if conf is None else DNS_PROVIDERS[a.provider][0] + ", encrypted (DNS over TLS)")))
+        elif a.cmd == "install":
+            require_root()
+            pkgs = feature_packages(a.feature)
+            env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+            subprocess.run(["apt-get", "update", "-q"], env=env)
+            rc = subprocess.run(["apt-get", "install", "-y", *pkgs], env=env).returncode
+            out(dict(type="done" if rc == 0 else "error", message=("Installed " if rc == 0 else "Could not install ") + ", ".join(pkgs)))
+            return 0 if rc == 0 else 1
+        elif a.cmd == "service":
+            require_root()
+            feature_packages(a.feature)
+            verb = ["enable", "--now"] if a.state == "on" else ["disable", "--now"]
+            subprocess.run(["systemctl", *verb, SERVICES[a.feature]], check=True)
+            out(dict(type="done", message=f"{a.feature} {a.state}"))
+    except (PrivacyError, subprocess.CalledProcessError, OSError) as e:
+        out(dict(type="error", message=str(e)))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

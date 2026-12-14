@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+#DEBHELPER#
+# On removal RIVEN's os-release is already gone: put base-files' copy back in place.
+if [ "$1" = remove ] || [ "$1" = abort-install ] || [ "$1" = disappear ]; then
+    dpkg-divert --package riven-base --remove --rename --divert /usr/lib/os-release.debian /usr/lib/os-release
+fi
+# LibreWolf's policy file was diverted for riven-browser-policy (stage 55): drop the merged copy
+# and give LibreWolf its own file back.
+if [ "$1" = remove ] || [ "$1" = purge ] || [ "$1" = disappear ]; then
+    p=/usr/share/librewolf/distribution/policies.json
+    if [ "$(dpkg-divert --listpackage "$p")" = riven-base ]; then
+        rm -f "$p"
+        dpkg-divert --package riven-base --rename --remove --divert /usr/share/librewolf/distribution/policies.librewolf.json "$p"
+    fi
+fi

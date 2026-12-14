@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.partitionmanager presented as "Disk Management" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Disk Management
+GenericName=Disks and partitions
+Comment=Manage disks and partitions
+Icon=riven-disks
+Exec=partitionmanager
+TryExec=partitionmanager
+Terminal=false
+Categories=Qt;KDE;System;Filesystem;
+Keywords=disk;partition;format;drive;usb;partitionmanager;
+StartupNotify=true
+StartupWMClass=org.kde.partitionmanager
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.partitionmanager

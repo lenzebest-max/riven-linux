@@ -1,0 +1,135 @@
+#!/bin/sh
+# RIVEN automated desktop test probe (only with riven.test=desktop).
+# Waits for KWin + RIVEN Shell in the session user's session, asks the shell for its
+# status over D-Bus, sends a real notification through the freedesktop API, takes a
+# visual tour, locks and unlocks the session, creates a diagnostic report, and reports
+# everything on the serial console for tests/desktop and tests/installer.
+. /usr/lib/riven/tests/lib.sh
+# The session user: "riven" on the live medium, whoever signed in on an installed system.
+user=riven
+timeout=$(sed -n 's/.*riven.test.timeout=\([0-9]*\).*/\1/p' /proc/cmdline); timeout=${timeout:-900}
+start=$(date +%s)
+out "PROBE start (timeout ${timeout}s)"
+ok=0
+while [ $(( $(date +%s) - start )) -lt "$timeout" ]; do
+  u=$(ps -o user= -C riven-shell 2>/dev/null | head -n 1 | tr -d ' ')
+  [ -n "$u" ] && user=$u
+  if pgrep -x kwin_wayland >/dev/null && pgrep -u "$user" -x riven-shell >/dev/null; then
+    st=$(asuser busctl --user call org.riven.Shell /Shell org.riven.Shell status 2>&1)
+    case "$st" in *"ok screens"*) ok=1; out "DESKTOP shell $st after $(( $(date +%s) - start ))s"; break ;; esac
+  fi
+  sleep 3
+done
+out "STATE sddm=$(systemctl is-active sddm) kwin=$(pgrep -c -x kwin_wayland) shell=$(pgrep -c -u $user -x riven-shell) nm=$(systemctl is-active NetworkManager) pipewire=$(pgrep -c -u $user -x pipewire)"
+out "BOOT $(systemd-analyze 2>/dev/null | head -1)"
+out "FIREWALL service=$(systemctl is-active riven-firewall) input-policy=$(nft list chain inet riven input 2>/dev/null | grep -o 'policy [a-z]*' | head -n 1) sysctl max_map_count=$(sysctl -n vm.max_map_count) ptrace_scope=$(sysctl -n kernel.yama.ptrace_scope) wifi-mac=$(NetworkManager --print-config 2>/dev/null | grep -m1 'wifi.cloned-mac-address' | tr -d ' ')"
+out "VERSION $(. /etc/os-release; echo "$PRETTY_NAME") kernel=$(uname -r) riven-shell=$(dpkg-query -W -f='${Version}' riven-shell 2>/dev/null)"
+# Installer tests: drive the installer (live) or check the installed system.
+export RIVEN_TEST_USER="$user"
+if [ "$ok" = 1 ] && grep -qw 'riven.install=1' /proc/cmdline; then exec /usr/lib/riven/tests/install-driver; fi
+if [ "$ok" = 1 ] && grep -qw 'riven.test.installed=1' /proc/cmdline; then exec /usr/lib/riven/tests/installed-checks; fi
+lock=skipped; report=skipped
+if [ "$ok" = 1 ]; then
+  info=$(asuser busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications GetServerInformation 2>&1)
+  out "NOTIFY server $info"
+  id=$(asuser busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify \
+        susssasa{sv}i "RIVEN test" 0 "riven" "Desktop test" "Notification delivered over D-Bus" 0 0 5000 2>&1)
+  out "NOTIFY sent $id"
+  out "AUDIO $(asuser pactl get-default-sink 2>&1 | head -1)"
+  out "NET $(nmcli -t -f DEVICE,STATE device 2>&1 | tr '\n' ' ')"
+  out "MEM $(free -m | awk '/Mem:/ {print $3 " MiB used of " $2}')"
+  asuser qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation 2>/dev/null \
+    | grep -i -E "^(Compositing Type|OpenGL renderer|OpenGL version|Platform|Backend|Qt Version|KWin version)|^Active Effects|^Loaded Effects" \
+    | while IFS= read -r l; do out "KWIN $l"; done
+  out "KWIN-EFFECTS $(asuser qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadedEffects 2>/dev/null | tr '\n' ' ')"
+  out "PLYMOUTH $(journalctl -b --no-pager -o cat -u plymouth-start 2>/dev/null | tail -n 3 | tr '\n' ' ')"
+  # Visual tour: the host takes a screenshot at every SHOT line (tests/desktop).
+  shell() { asuser busctl --user call org.riven.Shell /Shell org.riven.Shell "$1" >/dev/null 2>&1; }
+  # The Control Center is single-instance: close it and wait until it is gone before
+  # opening it on another page.
+  closecc() { pkill -u "$user" -x riven-control; i=0; while pgrep -u "$user" -x riven-control >/dev/null && [ $i -lt 20 ]; do sleep 0.5; i=$((i + 1)); done; }
+  sleep 14
+  shot desktop
+  shell toggleLauncher; sleep 9; shot launcher
+  shell closePanels; shell toggleQuickSettings; sleep 9; shot quick-settings
+  shell closePanels; shell toggleNotifications; sleep 9; shot notification-center
+  shell closePanels
+  app riven-control --page system; sleep 14; shot control-center-system
+  closecc; app riven-control --page appearance; sleep 12; shot control-center-appearance
+  closecc; app riven-control --page recovery; sleep 12; shot control-center-recovery
+  closecc; app riven-control --page security; sleep 12; shot security-center
+  closecc; app riven-control --page toolkit; sleep 12; shot security-toolkit
+  closecc; app riven-control --page games; sleep 12; shot gaming-center
+  closecc; app riven-control --page privacy; sleep 12; shot privacy-center
+  closecc; app riven-control --page move; sleep 12; shot riven-move
+  closecc; app riven-control --page welcome; sleep 10; shot welcome
+  closecc; app riven-control --page doctor; sleep 14; shot system-doctor
+  closecc; app riven-control --page drivers; sleep 10; shot driver-manager
+  closecc; app riven-control --page store; sleep 8; shot app-store
+  closecc; app riven-clock; sleep 8; shot clock
+  pkill -u "$user" -x riven-clock; app riven-music; sleep 8; shot music
+  pkill -u "$user" -x riven-music
+  closecc; app riven-control --page netscope; sleep 10; shot netscope
+  pkill -u "$user" -x riven-clock
+  asuser busctl --user call org.riven.Shell /Shell org.riven.Shell playEffect s confetti; sleep 1; shot effect-confetti
+  closecc; app kweather; sleep 14; shot weather
+  pkill -u "$user" -x kweather
+  closecc; app dolphin; sleep 14; shot files
+  app konsole; sleep 12; shot terminal
+  out "DESKTOP-AFTER-APPS $(asuser busctl --user call org.riven.Shell /Shell org.riven.Shell status 2>&1)"
+  # The live user has no password: the lock screen unlocks with Enter.
+  if lock_test; then lock=ok; else lock=fail; fi
+  if report_test; then report=ok; else report=fail; fi
+  # RIVEN features: scanner (offline YARA rules), quarantine, toolkit, browser ad blocking,
+  # gaming, privacy back end, zram. The antivirus test string is assembled at run time.
+  features=ok
+  d=$(asuser mktemp -d /tmp/riven-probe.XXXXXX)
+  asuser sh -c "printf '%s%s' 'X5O!P%@AP[4\\PZX54(P^)7CC)7}\$' 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!\$H+H*' > $d/test-virus.com"
+  asuser sh -c "printf '{\"donate-level\": 1, \"pools\": [{\"url\": \"pool.example:3333\"}], \"randomx\": {}}' > $d/config.json; echo hello > $d/clean.txt"
+  scan=$(asuser /usr/lib/riven/riven-scan --json scan --profile custom --path "$d" 2>&1)
+  found=$(printf '%s\n' "$scan" | grep -c '"type": "finding"')
+  out "SECURITY scan findings=$found $(printf '%s\n' "$scan" | grep '"type": "done"' | head -1)"
+  [ "$found" = 2 ] || features=fail
+  q=$(asuser /usr/lib/riven/riven-scan --json quarantine "$d/test-virus.com" --detection probe 2>&1 | grep -o '"id": "[^"]*"' | head -1 | cut -d'"' -f4)
+  if [ -n "$q" ] && [ ! -e "$d/test-virus.com" ] && asuser /usr/lib/riven/riven-scan --json delete "$q" >/dev/null 2>&1; then out "SECURITY quarantine ok"; else out "SECURITY quarantine FAIL"; features=fail; fi
+  miss=""; for t in nmap john hashcat hydra aircrack-ng sqlmap nikto tshark gobuster lynis clamscan yara; do command -v "$t" >/dev/null || miss="$miss $t"; done
+  out "TOOLKIT missing=[${miss# }] groups=$(/usr/lib/riven/riven-tools --json list 2>/dev/null | grep -o '"installedCount": [0-9]*' | tr '\n' ' ')"
+  [ -z "$miss" ] || features=fail
+  lwp=/usr/share/librewolf/distribution/policies.json
+  if command -v librewolf >/dev/null && grep -q '"force_installed"' "$lwp" && grep -q 'ublock-badware' "$lwp"; then out "BROWSER ublock ok"; else out "BROWSER ublock FAIL"; features=fail; fi
+  out "GAMING $(asuser /usr/lib/riven/riven-games --json status 2>&1 | head -c 400) vulkan32=$(test -e /usr/lib/i386-linux-gnu/libvulkan.so.1 && echo yes || echo no)"
+  command -v gamemoded >/dev/null && test -e /usr/lib/i386-linux-gnu/libvulkan.so.1 || features=fail
+  pst=$(asuser /usr/lib/riven/riven-privacy --json status 2>&1)
+  out "PRIVACY $(printf '%s' "$pst" | head -c 300)"
+  printf '%s' "$pst" | grep -q '"firewall": true' || features=fail
+  # RIVEN Move: fake Windows and Mac homes moved into a temporary home (files, Firefox profile, Chrome
+  # bookmarks and exported passwords into Firefox with its own encryption, SSH, Git, Wi-Fi parsing, network sender)
+  mv_out=$(asuser /usr/lib/riven/riven-move --json selftest 2>&1)
+  out "MOVE $(printf '%s\n' "$mv_out" | grep -o '"message": "[^"]*"' | tail -1) fails=[$(printf '%s\n' "$mv_out" | grep '"ok": false' | grep -o '"name": "[^"]*"' | tr '\n' ' ')]"
+  printf '%s\n' "$mv_out" | grep -q '"message": "MOVE-OK"' || features=fail
+  # Cyber Lab: prepare and solve every practice mission (local only)
+  lab_out=$(asuser /usr/lib/riven/riven-lab selftest 2>&1 | tail -1)
+  out "CYBERLAB $lab_out"
+  [ "$lab_out" = "LAB-OK" ] || features=fail
+  out "ZRAM $(swapon --show=NAME,SIZE --noheadings 2>/dev/null | tr '\n' ' ')"
+  swapon --show=NAME --noheadings 2>/dev/null | grep -q zram || features=fail
+  out "MEM-AFTER $(free -m | awk '/Mem:/ {print $3 " MiB used of " $2}')"
+  rm -rf "$d"
+  out "FEATURES $features"
+fi
+log="/home/$user/.local/state/riven/shell.log"
+if [ -f "$log" ]; then
+  errs=$(grep -c -E 'qml:|QML|ReferenceError|TypeError|is not defined|Cannot assign|Unable to assign|failed to load' "$log")
+  out "SHELL-LOG warnings=$errs"
+  grep -v '^[[:space:]]*$' "$log" | sort | uniq -c | sort -rn | head -60 | while IFS= read -r l; do out "SHELL-LOG $l"; done
+fi
+st="/home/$user/.local/state/riven"
+out "SESSION shells=$(pgrep -c -u $user -x riven-shell) kwin-starts=$(grep -c 'No backend specified' "$st/kwin.log" 2>/dev/null) hang-warnings=$(grep -c 'hanging temporarily' "$st/kwin.log" 2>/dev/null)"
+[ -f "$st/kwin.log" ] && grep -v 'hanging temporarily' "$st/kwin.log" | sort | uniq -c | sort -rn | head -n 40 | while IFS= read -r l; do out "KWIN-LOG $l"; done
+[ -f "$st/tour.log" ] && grep -v '^[[:space:]]*$' "$st/tour.log" | sort | uniq -c | sort -rn | head -n 25 | while IFS= read -r l; do out "APP-LOG $l"; done
+journalctl -b --no-pager -o cat 2>/dev/null | grep -i -E 'segfault|core dump|crash|terminated by signal|KCrash|abort' | tail -n 20 | while IFS= read -r l; do out "CRASH $l"; done
+if [ "$ok" = 1 ] && [ "$lock" = ok ] && [ "$report" = ok ] && [ "${features:-ok}" = ok ]; then out "RIVEN_DESKTOP_OK"; else
+  journalctl -b -p err --no-pager 2>/dev/null | tail -n 25 | while IFS= read -r l; do out "JOURNAL $l"; done
+  out "RESULT desktop=$ok lock=$lock report=$report features=${features:-n/a}"
+  out "RIVEN_DESKTOP_FAIL"
+fi

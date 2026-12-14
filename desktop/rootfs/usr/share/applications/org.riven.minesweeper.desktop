@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kmines presented as "Minesweeper" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Minesweeper
+GenericName=Puzzle game
+Comment=Clear the field without stepping on a mine
+Icon=riven-minesweeper
+Exec=kmines
+TryExec=kmines
+Terminal=false
+Categories=Qt;KDE;Game;LogicGame;
+Keywords=minesweeper;mines;puzzle;kmines;
+StartupNotify=true
+StartupWMClass=org.kde.kmines
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kmines

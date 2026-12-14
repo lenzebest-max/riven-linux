@@ -1,0 +1,204 @@
+#!/bin/bash
+# riven-report — RIVEN diagnostic report (DECISIONS.md D-028).
+#
+#   riven-report [--yes] [--no-system] [--output DIR]
+#
+# Collects hardware and system information into ONE local archive for troubleshooting.
+#   * Runs only when you start it. Nothing schedules it; it never runs by itself.
+#   * Read-only. It changes nothing on the system and makes no network connections.
+#   * Personal details are replaced before saving: user names (and your full name), the
+#     computer name, MAC and IP addresses, serial numbers, the machine ID and Wi-Fi network
+#     names. Afterwards every file is checked; if any of them is still found, nothing is
+#     saved (exit code 2).
+#   * Never collected: your files or file names, browser data, saved Wi-Fi passwords or
+#     network connection files, SSH keys, anything else in your home folder.
+#   * The system log needs administrator rights: you are asked for your password once
+#     for that part (or use --no-system to leave it out).
+#
+#   --yes        save without asking (the summary is still printed)
+#   --no-system  skip the part that needs administrator rights (system journal)
+#   --output DIR where to save the archive (default: a mounted USB stick or other
+#                removable drive if there is one, otherwise your home folder)
+# Exit codes: 0 saved · 1 error · 2 personal details remained, nothing saved · 3 cancelled
+set -uo pipefail
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+# Started from a service or sudo, HOME or USER may be unset.
+USER="${USER:-$(id -un)}"
+HOME="${HOME:-$(getent passwd "$USER" | cut -d: -f6)}"
+HOME="${HOME:-/root}"
+export USER HOME
+
+YES=0; SYSTEM=1; OUTDIR=""
+while (( $# )); do
+  case "$1" in
+    --yes) YES=1 ;;
+    --no-system) SYSTEM=0 ;;
+    --output) OUTDIR="${2:?--output needs a folder}"; shift ;;
+    -h|--help) sed -n '2,/^# Exit codes/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "riven-report: unknown option $1 (see --help)" >&2; exit 1 ;;
+  esac
+  shift
+done
+if [[ -z "$OUTDIR" ]]; then
+  # A USB stick or other removable drive that is mounted and writable is the better place:
+  # on the live medium the home folder lives in RAM and is gone after shutdown.
+  OUTDIR="${HOME:-/root}"
+  for m in /media/"${USER:-$(id -un)}"/* /run/media/"${USER:-$(id -un)}"/*; do
+    if [[ -d "$m" && -w "$m" ]] && mountpoint -q "$m"; then OUTDIR="$m"; break; fi
+  done
+fi
+[[ -d "$OUTDIR" && -w "$OUTDIR" ]] || { echo "riven-report: cannot write to $OUTDIR" >&2; exit 1; }
+
+STAMP="$(date +%Y%m%d-%H%M%S)"
+NAME="riven-report-$STAMP"
+umask 077
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/riven-report.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+R="$WORK/$NAME"; mkdir -p "$R"
+
+say() { printf '  %s\n' "$*"; }
+# section <file> <title> <command...> — append one command's output (errors included).
+section() {
+  local file="$R/$1" title="$2"; shift 2
+  { printf '\n===== %s\n$ %s\n' "$title" "$*"; timeout 30 "$@" 2>&1 || printf '(exit %s)\n' "$?"; } >> "$file"
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+echo "RIVEN diagnostic report"
+say "collecting (read-only; nothing leaves this computer)"
+
+# --- system --------------------------------------------------------------------------------
+section system.txt "os-release" cat /etc/os-release
+section system.txt "kernel" uname -srvmo
+section system.txt "kernel command line" cat /proc/cmdline
+section system.txt "uptime" uptime
+section system.txt "virtualisation" systemd-detect-virt
+fw=bios; [[ -d /sys/firmware/efi ]] && fw=uefi
+sb=unknown
+if [[ $fw == uefi ]]; then
+  f=$(ls /sys/firmware/efi/efivars/SecureBoot-* 2>/dev/null | head -n 1)
+  [[ -n "$f" ]] && sb=$(od -An -t u1 -j 4 -N 1 "$f" 2>/dev/null | tr -d ' ') && sb=$([[ $sb == 1 ]] && echo enabled || echo disabled)
+fi
+printf '\n===== firmware\nfirmware=%s secure_boot=%s\n' "$fw" "$sb" >> "$R/system.txt"
+section system.txt "boot time" systemd-analyze
+section system.txt "slowest services" sh -c 'systemd-analyze blame 2>&1 | head -n 25'
+section system.txt "failed system services" systemctl --failed --no-pager
+section system.txt "failed user services" systemctl --user --failed --no-pager
+section system.txt "RIVEN and kernel packages" sh -c "dpkg-query -W -f='\${Package} \${Version} \${db:Status-Abbrev}\n' 'riven-*' 'linux-image-*' 'linux-headers-*' 2>&1"
+section system.txt "RIVEN repository" sh -c 'apt-cache policy riven-desktop 2>&1 | head -n 12'
+section system.txt "snapshots" sh -c 'riven-recovery status 2>&1; snapper --no-dbus --csvout -c root list --columns number,type,date 2>&1 | tail -n 15'
+
+# --- hardware ------------------------------------------------------------------------------
+section hardware.txt "machine" sh -c 'cd /sys/class/dmi/id 2>/dev/null && for f in sys_vendor product_name product_version board_vendor board_name bios_vendor bios_version bios_date; do printf "%s: %s\n" "$f" "$(cat $f 2>/dev/null)"; done'
+section hardware.txt "cpu" lscpu
+section hardware.txt "memory" free -h
+section hardware.txt "PCI devices and drivers" lspci -nnk
+section hardware.txt "USB devices" lsusb
+section hardware.txt "disks" lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL,TRAN,RM,RO
+section hardware.txt "sensors" sh -c 'command -v sensors >/dev/null && sensors || echo "lm-sensors not installed"'
+
+# --- graphics --------------------------------------------------------------------------------
+section graphics.txt "DRM devices" sh -c 'ls -l /sys/class/drm/ 2>&1; for c in /sys/class/drm/card*-*; do [ -f "$c/status" ] && printf "%s %s\n" "${c##*/}" "$(cat "$c/status")"; done'
+section graphics.txt "OpenGL" sh -c 'command -v eglinfo >/dev/null && eglinfo -B 2>&1 | head -n 60 || glxinfo -B 2>&1 | head -n 40'
+section graphics.txt "Vulkan" sh -c 'command -v vulkaninfo >/dev/null && vulkaninfo --summary 2>&1 | head -n 60 || echo "vulkaninfo not installed"'
+if [[ -n "${WAYLAND_DISPLAY:-}" ]] && have qdbus6; then
+  section graphics.txt "KWin" sh -c 'qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation 2>&1 | head -n 200'
+fi
+
+# --- network, audio, Bluetooth (states only; no saved connections or passwords) ---------------
+section network.txt "NetworkManager" nmcli general status
+section network.txt "devices" nmcli device status
+section network.txt "links" ip -brief link
+section network.txt "addresses" ip -brief address
+section network.txt "radios" rfkill list
+section audio.txt "audio server" pactl info
+section audio.txt "outputs" pactl list short sinks
+section audio.txt "inputs" pactl list short sources
+section bluetooth.txt "controller" sh -c 'command -v bluetoothctl >/dev/null && timeout 5 bluetoothctl show 2>&1 | grep -E "Powered|Discoverable|Pairable|Discovering|Controller" ; echo "paired devices: $(timeout 5 bluetoothctl devices Paired 2>/dev/null | wc -l)"'
+
+# --- RIVEN session logs ---------------------------------------------------------------------
+ST="${XDG_STATE_HOME:-$HOME/.local/state}/riven"
+for f in shell.log shell.previous.log kwin.log kwin.previous.log; do
+  [[ -f "$ST/$f" ]] && section "session-$f" "$f (last 400 lines)" tail -n 400 "$ST/$f"
+done
+
+# --- system journal (administrator rights) ----------------------------------------------------
+if (( SYSTEM )); then
+  if [[ $EUID -eq 0 ]]; then
+    /usr/lib/riven/riven-report-system > "$R/journal.txt" 2>&1
+  else
+    say "the system log needs administrator rights: you may be asked for your password"
+    if ! pkexec /usr/lib/riven/riven-report-system > "$R/journal.txt" 2>"$WORK/pkexec.err"; then
+      say "system log skipped (not authorised or not available)"
+      { echo "system log not included: administrator rights were not granted"; cat "$WORK/pkexec.err"; } > "$R/journal.txt"
+    fi
+  fi
+else
+  echo "system log not included (--no-system)" > "$R/journal.txt"
+fi
+
+# --- personal details ----------------------------------------------------------------------------
+# Built here, used only in memory and never written into the report.
+secrets=()
+add() { local v="$1"; [[ ${#v} -ge 3 ]] && secrets+=("$v"); }
+generic=" riven root localhost debian user users nobody "
+while IFS=: read -r name _ uid _ gecos home _; do
+  (( uid >= 1000 && uid < 60000 )) || continue
+  [[ "$generic" == *" $name "* ]] || add "$name"
+  add "${gecos%%,*}"
+done < /etc/passwd
+h="$(hostname 2>/dev/null)"; [[ "$generic" == *" $h "* ]] || add "$h"
+add "$(cat /etc/machine-id 2>/dev/null)"
+for f in /sys/class/dmi/id/product_serial /sys/class/dmi/id/board_serial /sys/class/dmi/id/chassis_serial /sys/class/dmi/id/product_uuid; do
+  v="$(cat "$f" 2>/dev/null)"; [[ -n "$v" && ! "$v" =~ ^[0\ -]+$ ]] && add "$v"
+done
+while IFS= read -r v; do add "$v"; done < <(lsblk -dn -o SERIAL 2>/dev/null | awk 'NF')
+while IFS= read -r v; do add "$v"; done < <(cat /sys/bus/usb/devices/*/serial 2>/dev/null | awk 'NF')
+# Saved Wi-Fi connections (TYPE first: a name may contain ":", which nmcli escapes as "\:").
+while IFS=: read -r ctype cname; do [[ "$ctype" == *wireless* ]] && add "${cname//\\:/:}"; done < <(nmcli -t -f TYPE,NAME connection show 2>/dev/null)
+while IFS= read -r v; do add "$v"; done < <(nmcli -t -f SSID device wifi list --rescan no 2>/dev/null | awk 'NF')
+
+# Longest first, so a full name is replaced before a part of it.
+mapfile -t secrets < <(printf '%s\n' "${secrets[@]}" | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2- | awk '!seen[$0]++')
+export RIVEN_REPORT_SECRETS="$(printf '%s\n' "${secrets[@]}")"
+find "$R" -type f -print0 | xargs -0 -r perl -0pi -e '
+  BEGIN { @s = grep { length } split /\n/, $ENV{RIVEN_REPORT_SECRETS}; }
+  for my $v (@s) { my $q = quotemeta $v; s/(?<![\w-])$q(?![\w-])/[redacted]/g; }
+  s/\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/[mac]/g;
+  s/(?<![\w.])(?!127\.)(?!0\.0\.0\.0)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\w.])/[ip]/g;
+  s/(?<![\w:])(?=[0-9A-Fa-f:]*(?:::|[A-Fa-f][0-9A-Fa-f:]*:[0-9A-Fa-f:]*:))(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])/[ip6]/g;
+'
+unset RIVEN_REPORT_SECRETS
+
+# Check: refuse to save if anything personal is still there.
+left=0
+for v in "${secrets[@]}"; do   # same word boundaries as the replacement above
+  if grep -rqP -- "(?<![\w-])\Q$v\E(?![\w-])" "$R"; then left=$((left + 1)); fi
+done
+if grep -rqE '\b([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b' "$R"; then left=$((left + 1)); fi
+if (( left )); then
+  echo "riven-report: $left personal detail(s) could not be removed; nothing was saved." >&2
+  exit 2
+fi
+
+# --- summary and save ------------------------------------------------------------------------------
+cat > "$R/README.txt" <<EOF
+RIVEN diagnostic report, created $(date -u +%Y-%m-%dT%H:%MZ) by riven-report on request.
+User names, the computer name, MAC/IP addresses, serial numbers, the machine ID and
+Wi-Fi names were replaced with [redacted], [mac], [ip] or [ip6].
+Not included: personal files or file names, browser data, saved network passwords.
+EOF
+echo
+echo "The report contains:"
+( cd "$R" && for f in *; do printf '  %-26s %6s lines\n' "$f" "$(wc -l < "$f")"; done )
+OUT="$OUTDIR/$NAME.tar.gz"
+if (( ! YES )); then
+  printf '\nSave it as %s? [Y/n] ' "$OUT"
+  read -r answer || answer=n
+  case "${answer:-y}" in [Yy]*) ;; *) echo "Cancelled; nothing was saved."; exit 3 ;; esac
+fi
+tar -C "$WORK" -czf "$OUT" "$NAME" || { echo "riven-report: could not write $OUT" >&2; exit 1; }
+chmod 0600 "$OUT"
+echo "Saved: $OUT"
+echo "Nothing was sent anywhere. Share the file only if you choose to."
+exit 0

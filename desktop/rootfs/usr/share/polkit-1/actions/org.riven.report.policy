@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>RIVEN Linux</vendor>
+  <action id="org.riven.report">
+    <description>Read the system log for an RIVEN diagnostic report</description>
+    <message>The diagnostic report wants to include the system log (read-only). Your password is needed.</message>
+    <icon_name>riven</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/riven/riven-report-system</annotate>
+  </action>
+</policyconfig>

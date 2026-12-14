@@ -1,0 +1,57 @@
+#Bashtop theme: RIVEN (Midnight / Violet). Installed by RIVEN; chosen for new accounts by
+#/usr/lib/riven/riven-terminal-seed (btop: Esc > Options > color_theme to change it).
+# Background is left to the terminal (theme_background = False) so Konsole's glass shows through.
+
+theme[main_bg]="#09090F"
+theme[main_fg]="#E8E5F0"
+theme[title]="#E8E5F0"
+theme[hi_fg]="#A879FF"
+theme[selected_bg]="#713BDE"
+theme[selected_fg]="#FFFFFF"
+theme[inactive_fg]="#6E6B85"
+theme[graph_text]="#8C89A0"
+theme[meter_bg]="#282838"
+theme[proc_misc]="#A879FF"
+
+# Box outlines: thin Lavender lines, like the panes of a tiled terminal.
+theme[cpu_box]="#A879FF"
+theme[mem_box]="#A879FF"
+theme[net_box]="#A879FF"
+theme[proc_box]="#A879FF"
+theme[div_line]="#2E2D40"
+
+theme[temp_start]="#713BDE"
+theme[temp_mid]="#A879FF"
+theme[temp_end]="#FF6470"
+
+theme[cpu_start]="#713BDE"
+theme[cpu_mid]="#A879FF"
+theme[cpu_end]="#F0E9FF"
+
+theme[free_start]="#3F2380"
+theme[free_mid]="#713BDE"
+theme[free_end]="#A879FF"
+
+theme[cached_start]="#2A4F7A"
+theme[cached_mid]="#4F7FC0"
+theme[cached_end]="#7AA7FF"
+
+theme[available_start]="#3F2380"
+theme[available_mid]="#8A5CF0"
+theme[available_end]="#C9B0FF"
+
+theme[used_start]="#713BDE"
+theme[used_mid]="#A879FF"
+theme[used_end]="#F0E9FF"
+
+theme[download_start]="#3F2380"
+theme[download_mid]="#713BDE"
+theme[download_end]="#A879FF"
+
+theme[upload_start]="#1F5C66"
+theme[upload_mid]="#3C9EAE"
+theme[upload_end]="#5CD2E6"
+
+theme[process_start]="#A879FF"
+theme[process_mid]="#C9B0FF"
+theme[process_end]="#F0E9FF"

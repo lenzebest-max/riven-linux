@@ -1,0 +1,5 @@
+# RIVEN smoke image shell profile
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+# ◯ host:cwd ›   — the stage-0 form of the RIVEN prompt (see DESIGN_SYSTEM.md)
+PS1='\[\033[1;37m\]◯\[\033[0m\] \[\033[2m\]\h:\w\[\033[0m\] › '
+alias ll='ls -la'

@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.ark presented as "Archive" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Archive
+GenericName=Zip files
+Comment=Open, extract and make zip files
+Icon=riven-archive
+Exec=ark %U
+TryExec=ark
+Terminal=false
+Categories=Qt;KDE;Utility;Archiving;Compression;
+Keywords=zip;unzip;archive;extract;compress;rar;7z;tar;ark;
+StartupNotify=true
+StartupWMClass=org.kde.ark
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.ark

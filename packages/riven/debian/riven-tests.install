@@ -1,0 +1,3 @@
+usr/lib/riven/riven-desktop-probe
+usr/lib/systemd/system/riven-desktop-probe.service
+usr/lib/riven/tests

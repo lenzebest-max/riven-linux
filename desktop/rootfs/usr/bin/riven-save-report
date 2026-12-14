@@ -1,0 +1,59 @@
+#!/bin/sh
+# riven-save-report: LIVE USB ONLY. Saves a RIVEN diagnostic report (riven-report: personal details
+# removed) plus the installer's log onto the USB stick RIVEN was started from, in the folder
+# riven-reports/, so the owner can plug the stick into another PC and send it for help (D-037).
+# Nothing is sent anywhere. Started by the live session (after the desktop settles and when the
+# installer closes) and by "Save report to USB stick" in the app list.
+#   riven-save-report [--quiet] [--tag NAME]
+QUIET=0; TAG=desktop
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quiet) QUIET=1 ;;
+    --tag) TAG="${2:-desktop}"; shift ;;
+  esac
+  shift
+done
+say() { [ "$QUIET" = 1 ] || notify-send -a "RIVEN" -i drive-removable-media "$1" "$2" 2>/dev/null || true; }
+
+grep -qw 'boot=live' /proc/cmdline 2>/dev/null || { echo "riven-save-report: only on the USB stick" >&2; exit 1; }
+M=/run/live/medium
+mountpoint -q "$M" || { echo "riven-save-report: USB stick not found at $M" >&2; exit 1; }
+
+T=$(mktemp -d /tmp/riven-save.XXXXXX) || exit 1
+stamp=$(date +%Y%m%d-%H%M%S)
+# The report itself runs as the signed-in user, so it also sees the desktop session (graphics, shell log).
+riven-report --yes --output "$T" >"$T/report-run.txt" 2>&1 || true
+# What the screen looks like right now (to see layout or sharpness problems on real monitors).
+timeout 15 spectacle --background --nonotify --fullscreen --output "$T/screen-$stamp.png" >/dev/null 2>&1 || true
+# Installer log (Calamares writes one per run; it never contains the password).
+for f in /root/.cache/calamares/session.log "$HOME/.cache/calamares/session.log"; do
+  sudo -n test -r "$f" 2>/dev/null && sudo -n cat "$f" > "$T/installer-$stamp.log" 2>/dev/null
+done
+# Quick facts for the most common problems: graphics driver, Wi-Fi, Windows disk state.
+{
+  echo "== $stamp ($TAG)"
+  echo "== kernel"; uname -r
+  echo "== nvidia"; cat /proc/driver/nvidia/version 2>/dev/null || echo "nvidia driver NOT loaded"
+  lsmod 2>/dev/null | grep -E '^(nvidia|nouveau|amdgpu|rtw89|rtw88)'
+  echo "== kwin"; qdbus6 org.kde.KWin /KWin org.kde.KWin.supportInformation 2>/dev/null | grep -iE 'compositing|openGL|renderer|vendor|version string|refresh|Platform' | head -20
+  echo "== wifi"; nmcli -f DEVICE,TYPE,STATE device 2>/dev/null; rfkill list 2>/dev/null
+  sudo -n dmesg 2>/dev/null | grep -iE 'rtw89|rtw88|rtl8851|8821|firmware|nvidia|drm|cfg80211|regulatory' | tail -60
+  echo "== wifi country rules"; iw reg get 2>/dev/null | head -12
+  echo "== wifi join attempts (NetworkManager / wpa_supplicant)"
+  sudo -n journalctl -b -u NetworkManager -u wpa_supplicant --no-pager -o short-monotonic 2>/dev/null \
+    | grep -iE 'wlp|wlx|wifi|802-11|supplicant|activation|auth|handshake|dhcp|state change|reason' | tail -n 120
+  echo "== windows disks (14/15 = Fast Startup / not fully shut down)"
+  for d in $(lsblk -rpno NAME,FSTYPE 2>/dev/null | awk '$2=="ntfs"{print $1}'); do
+    sudo -n ntfs-3g.probe --readwrite "$d" >/dev/null 2>&1; echo "$d probe=$?"
+  done
+} > "$T/quick-$stamp.txt" 2>&1
+
+# Copy onto the stick (mounted read-only while RIVEN runs from it: open it for writing just for this).
+sudo -n mount -o remount,rw "$M" 2>/dev/null || { say "Could not save the report" "The USB stick is read-only."; rm -rf "$T"; exit 1; }
+sudo -n mkdir -p "$M/riven-reports" && sudo -n cp -r "$T"/. "$M/riven-reports/" 2>/dev/null
+ok=$?
+sync
+sudo -n mount -o remount,ro "$M" 2>/dev/null
+rm -rf "$T"
+if [ $ok -eq 0 ]; then say "Report saved on the USB stick" "Folder: riven-reports"; else say "Could not save the report" "Copying to the USB stick failed."; fi
+exit $ok

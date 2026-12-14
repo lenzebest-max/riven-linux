@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kfourinline presented as "Four in a Row" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Four in a Row
+GenericName=Board game
+Comment=Drop discs and get four in a row first
+Icon=riven-fourinrow
+Exec=kfourinline
+TryExec=kfourinline
+Terminal=false
+Categories=Qt;KDE;Game;BoardGame;
+Keywords=four in a row;connect;board game;kfourinline;
+StartupNotify=true
+StartupWMClass=org.kde.kfourinline
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kfourinline

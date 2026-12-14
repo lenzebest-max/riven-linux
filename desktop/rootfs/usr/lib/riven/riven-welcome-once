@@ -1,0 +1,16 @@
+#!/bin/sh
+# RIVEN Welcome: opens once, at the first login of each account (XDG autostart).
+# Not in automated test boots (kernel command line has riven.test...).
+grep -q 'riven\.test' /proc/cmdline 2>/dev/null && exit 0
+# Started from the USB stick (live session): open the installer, ready to go next to Windows.
+if grep -qw 'boot=live' /proc/cmdline 2>/dev/null; then
+  # a problem report on the stick (graphics driver, Wi-Fi, disks) once the desktop has settled
+  ( sleep 120; riven-save-report --quiet --tag desktop ) >/dev/null 2>&1 &
+  sleep 3
+  exec /usr/bin/riven-install
+fi
+mark="${XDG_STATE_HOME:-$HOME/.local/state}/riven/welcome-done"
+[ -e "$mark" ] && exit 0
+mkdir -p "$(dirname "$mark")" && date -Iseconds > "$mark"
+sleep 3      # let the desktop settle first
+exec riven-control --page welcome

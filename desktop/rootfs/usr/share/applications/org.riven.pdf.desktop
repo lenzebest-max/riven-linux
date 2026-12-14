@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.okular presented as "PDF Reader" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=PDF Reader
+GenericName=Document viewer
+Comment=Read PDF files and other documents
+Icon=riven-pdf
+Exec=okular %U
+TryExec=okular
+Terminal=false
+Categories=Qt;KDE;Graphics;Office;Viewer;
+Keywords=pdf;document;reader;viewer;epub;okular;
+StartupNotify=true
+StartupWMClass=org.kde.okular
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.okular

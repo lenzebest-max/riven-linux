@@ -1,0 +1,14 @@
+[Unit]
+Description=Install signed RIVEN desktop updates
+After=network-online.target apt-daily.service apt-daily-upgrade.service
+ConditionKernelCommandLine=!boot=live
+ConditionPathExists=!/etc/riven/disable-auto-updates
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/lib/riven/riven-auto-update
+RuntimeDirectory=riven-auto-update
+PrivateMounts=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=infinity

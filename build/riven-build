@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# riven-build — RIVEN Linux build entry point. Run inside Linux (WSL2 or native).
+#
+#   riven-build env-check     verify host tools
+#   riven-build kernel        build the RIVEN kernel
+#   riven-build rootfs        build the Stage-0 smoke initramfs
+#   riven-build iso           assemble the hybrid BIOS/UEFI ISO
+#   riven-build test          boot tests in QEMU (direct, iso-bios, iso-uefi)
+#   riven-build all           kernel → rootfs → iso → test
+#   riven-build lfs-fetch     fetch + verify MLFS 13.1 sources (Phase 1b)
+#   riven-build toolchain     LFS ch.5 multilib cross toolchain (Phase 1b)
+#   riven-build sim           run the ISO in QEMU, view it at http://localhost:7700/
+#   riven-build clean         remove staging (keeps verified downloads)
+#
+# Desktop track (D-015..D-019). These need root; the .ps1 wrapper runs them as root.
+#   riven-build sdk             bootstrap the Debian 13 SDK chroot
+#   riven-build kernel-desktop  desktop kernel .debs (Debian config + RIVEN fragments)
+#   riven-build packages        RIVEN's own .debs (shell, Control Center, artwork, system
+#                               packages), built and unit-tested in the SDK ("shell" = alias)
+#   riven-build rootfs-desktop  Debian 13 base root filesystem (cached by package list)
+#   riven-build image-desktop   assemble the live image from the base + RIVEN's repository
+#   riven-build iso-desktop     squashfs + themed GRUB hybrid BIOS/UEFI ISO
+#   riven-build desktop         all desktop stages in order (kernel only if missing)
+#   riven-build test-desktop    boot the ISO to a signed-in desktop in QEMU (BIOS + UEFI)
+#
+# RIVEN package repository (D-029). Run as your normal user (the signing key is yours).
+#   riven-build repo-key        create the signing key once; export the public key to packages/keys
+#   riven-build repo            publish kernel + RIVEN .debs to the signed repo (~/riven-work/repo)
+#
+# RIVEN_FAST_ISO=1 trades a larger desktop ISO for faster SquashFS compression.
+# Package builds: RIVEN_CCACHE=0 disables caching. RIVEN_CCACHE_SIZE defaults to 2G.
+# Environment: RIVEN_WORK (default ~/riven-work), RIVEN_JOBS (default nproc)
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+STAGES="$RIVEN_ROOT/build/stages"
+
+env_check() {
+  local missing=() t
+  while read -r t _; do
+    [[ -z "$t" || "$t" == \#* ]] && continue
+    command -v "$t" >/dev/null || missing+=("$t")
+  done < "$RIVEN_ROOT/build/host-tools.txt"
+  for h in /usr/include/libelf.h /usr/include/openssl/ssl.h; do
+    [[ -f "$h" ]] || missing+=("$h")
+  done
+  require_native_fs
+  if (( ${#missing[@]} )); then
+    warn "missing host tools: ${missing[*]}"
+    warn "Debian/Kali/Ubuntu: see build/host-deps-debian.txt"
+    return 1
+  fi
+  ok "host tools present (work dir: $RIVEN_WORK, jobs: $RIVEN_JOBS)"
+  [[ -w /dev/kvm ]] && ok "KVM available" || warn "no /dev/kvm — QEMU tests use TCG emulation (slower). See docs/dev-environment.md"
+}
+
+# Stage 48 signs with the build user's key: when called from a root pipeline, run it as
+# the owner of the work directory.
+as_owner() {
+  if [[ $EUID -eq 0 ]]; then
+    runuser -u "$(stat -c %U "$RIVEN_WORK")" -- env RIVEN_WORK="$RIVEN_WORK" bash "$@"
+  else
+    bash "$@"
+  fi
+}
+
+run_tests() {
+  local rc=0 m
+  # Negative test first, so the logs left behind are from the real image.
+  bash "$RIVEN_ROOT/tests/boot/negative-test.sh" || rc=1
+  for m in direct iso-bios iso-uefi; do
+    bash "$RIVEN_ROOT/tests/boot/qemu-boot-test.sh" "$m" || rc=1
+  done
+  return $rc
+}
+
+case "${1:-help}" in
+  env-check) env_check ;;
+  kernel)    bash "$STAGES/10-kernel.sh" ;;
+  rootfs)    bash "$STAGES/20-smoke-rootfs.sh" ;;
+  iso)       bash "$STAGES/30-iso.sh" ;;
+  test)      run_tests ;;
+  all)       env_check && bash "$STAGES/10-kernel.sh" && bash "$STAGES/20-smoke-rootfs.sh" \
+               && bash "$STAGES/30-iso.sh" && run_tests ;;
+  lfs-fetch) bash "$RIVEN_ROOT/base-system/lfs/fetch-sources.sh" ;;
+  toolchain) bash "$STAGES/40-lfs-toolchain.sh" ;;
+  sim)       exec bash "$RIVEN_ROOT/sim/riven-sim" ;;
+  sdk)       source "$RIVEN_ROOT/build/lib/sdk.sh"; sdk_create ;;
+  kernel-desktop) bash "$STAGES/15-kernel-desktop.sh" ;;
+  packages|shell) bash "$STAGES/45-packages.sh" ;;
+  repo-key)  source "$RIVEN_ROOT/build/lib/repo.sh"; repo_key_create ;;
+  repo)      as_owner "$STAGES/48-repo.sh" ;;
+  rootfs-desktop) bash "$STAGES/50-rootfs-desktop.sh" ;;
+  image-desktop) bash "$STAGES/55-image-desktop.sh" ;;
+  iso-desktop) bash "$STAGES/60-iso-desktop.sh" ;;
+  desktop)   { [[ -f "$RIVEN_WORK/out/kernel-desktop/kernel.release" ]] || bash "$STAGES/15-kernel-desktop.sh"; } \
+               && bash "$STAGES/45-packages.sh" && as_owner "$STAGES/48-repo.sh" && bash "$STAGES/50-rootfs-desktop.sh" \
+               && bash "$STAGES/55-image-desktop.sh" && bash "$STAGES/60-iso-desktop.sh" ;;
+  test-desktop) rc=0; for m in ${RIVEN_DESKTOP_MODES:-bios uefi}; do bash "$RIVEN_ROOT/tests/desktop/qemu-desktop-test.sh" "$m" || rc=1; done; exit $rc ;;
+  clean)     require_native_fs
+             source "$RIVEN_ROOT/build/lib/sdk.sh"
+             [[ -z "$(sdk_mounts)" ]] || die "SDK still has bind mounts; refusing to clean"
+             for p in "$RIVEN_STAGING" "$RIVEN_WORK"; do
+               ! findmnt -rn -o TARGET | awk -v p="$p/" 'index($0, p) == 1 { f = 1 } END { exit !f }' \
+                 || die "something is still mounted under $p (an interrupted stage?); unmount it first, refusing to clean"
+             done
+             rm -rf --one-file-system "$RIVEN_STAGING"; ok "staging removed" ;;
+  *)         sed -n '2,/^# Environment/p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

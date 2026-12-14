@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Security Center
+GenericName=Malware scanner and security toolkit
+Comment=Scan for viruses and crypto-miners, quarantine threats, install security tools
+Exec=riven-control --page security
+Icon=security-high
+Categories=System;Security;
+Keywords=antivirus;malware;virus;scan;miner;cryptominer;rootkit;quarantine;nmap;john;wireshark;hashcat;pentest;

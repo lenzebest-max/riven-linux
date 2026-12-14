@@ -1,0 +1,8 @@
+usr/sbin/riven-recovery
+etc/grub.d/42_riven_snapshots
+etc/initramfs-tools/scripts/local-bottom/riven-snapshot
+etc/apt/apt.conf.d/81riven-snapshot-grub
+usr/share/polkit-1/actions/org.riven.recovery.policy
+usr/lib/systemd/system/riven-btrfs-scrub.service
+usr/lib/systemd/system/riven-btrfs-scrub.timer
+usr/lib/systemd/system/snapper-cleanup.service.d/60-riven-background.conf

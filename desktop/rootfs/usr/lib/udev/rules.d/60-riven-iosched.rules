@@ -1,0 +1,19 @@
+# RIVEN: I/O scheduler per kind of drive, so the disk keeps answering the app you are using
+# while something else reads or writes in the background.
+#   NVMe SSD               none         The drive's own deep queues already interleave requests;
+#                                       a scheduler would only add CPU work and latency.
+#   SATA/USB SSD, SD/eMMC  mq-deadline  Cheap; gives reads a deadline so a big write never starves
+#                                       them, and honours the "idle" I/O class of background jobs.
+#   Spinning disk          bfq          Fair queues per process: an app start is not stuck behind
+#                                       a file copy or a scan. Also used by the many USB sticks
+#                                       that report themselves as rotational (slow flash).
+# To change it, add a later rule, e.g. /etc/udev/rules.d/61-local-iosched.rules.
+ACTION!="add|change", GOTO="riven_iosched_end"
+SUBSYSTEM!="block", GOTO="riven_iosched_end"
+ENV{DEVTYPE}!="disk", GOTO="riven_iosched_end"
+
+KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none", GOTO="riven_iosched_end"
+KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline", GOTO="riven_iosched_end"
+KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"
+
+LABEL="riven_iosched_end"

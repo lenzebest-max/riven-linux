@@ -1,0 +1,31 @@
+# RIVEN defaults for Notepad (KWrite). The account's own ~/.config/kwriterc wins over these.
+# Tabs always shown, long lines wrap at the window edge, no line numbers or code margins, Inter 11,
+# status bar with line/column, word count, line endings and encoding (like Notepad).
+# Prefer a code font? Pick JetBrains Mono on the font page of Notepad's settings (the Code Editor uses it already).
+[General]
+Tabbar Tab Limit=0
+Auto Hide Tabs=false
+Show Tabs Close Button=true
+Open New Tab To The Right Of Current=true
+Tab Double Click New Document=true
+Tab Middle Click Close Document=true
+Show welcome view for new window=false
+
+[KTextEditor View]
+Dynamic Word Wrap=true
+Dynamic Word Wrap Indicators=0
+Line Numbers=false
+Icon Bar=false
+Folding Bar=false
+Line Modification=false
+Scroll Bar MiniMap=false
+Show Word Count=true
+Shoe Line Ending Type in Statusbar=true
+Show Statusbar Dictionary=false
+Show Statusbar Input Mode=false
+Show Statusbar Highlighting Mode=false
+Show Statusbar Tab Settings=false
+
+[KTextEditor Renderer]
+Text Font=Inter,11,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+Auto Color Theme Selection=true

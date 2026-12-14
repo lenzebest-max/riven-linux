@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kmahjongg presented as "Mahjong" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Mahjong
+GenericName=Tile game
+Comment=Match pairs of tiles until the board is clear
+Icon=riven-mahjong
+Exec=kmahjongg
+TryExec=kmahjongg
+Terminal=false
+Categories=Qt;KDE;Game;BoardGame;
+Keywords=mahjong;mahjongg;tiles;solitaire;kmahjongg;
+StartupNotify=true
+StartupWMClass=org.kde.kmahjongg
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kmahjongg

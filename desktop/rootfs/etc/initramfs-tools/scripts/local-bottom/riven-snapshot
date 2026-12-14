@@ -1,0 +1,17 @@
+#!/bin/sh
+# RIVEN: when booting a read-only snapshot (riven.snapshot=1), layer a RAM
+# overlay on the root so the system runs normally; nothing is written to the
+# snapshot and everything changed is forgotten at shutdown (D-021).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+grep -qw 'riven.snapshot=1' /proc/cmdline || exit 0
+. /scripts/functions
+log_begin_msg "RIVEN: booting a snapshot with a temporary overlay"
+mkdir -p /run/riven-snapshot/lower /run/riven-snapshot/rw
+mount -n -o move "${rootmnt}" /run/riven-snapshot/lower
+mount -n -t tmpfs -o mode=0755,size=40% tmpfs /run/riven-snapshot/rw
+mkdir -p /run/riven-snapshot/rw/upper /run/riven-snapshot/rw/work
+mount -n -t overlay -o lowerdir=/run/riven-snapshot/lower,upperdir=/run/riven-snapshot/rw/upper,workdir=/run/riven-snapshot/rw/work overlay "${rootmnt}"
+log_end_msg
+exit 0

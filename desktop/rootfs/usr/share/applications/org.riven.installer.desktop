@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install RIVEN
+GenericName=Installer
+Comment=Install RIVEN Linux on this computer
+Exec=riven-install
+Icon=riven
+Categories=System;
+Keywords=install;installer;setup;disk;
+StartupNotify=true

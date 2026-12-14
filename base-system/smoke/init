@@ -1,0 +1,123 @@
+#!/bin/sh
+# RIVEN Linux — Stage-0 smoke init (PID 1).
+#
+# Scaffolding only. Proves kernel + boot chain + ISO; replaced by systemd once
+# the LFS base lands. Kernel command line options understood here:
+#   riven.boot=minimal|cinematic|diagnostic|interactive   (default: minimal)
+#   riven.test=1     run self-tests, report, power off (used by tests/boot)
+
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export HOME=/root TERM=linux
+
+mount -t proc     proc     /proc
+mount -t sysfs    sysfs    /sys
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mkdir -p /dev/pts /dev/shm
+mount -t devpts   devpts   /dev/pts
+mount -t tmpfs    tmpfs    /run
+mount -t tmpfs    tmpfs    /tmp
+hostname riven
+
+BOOT=minimal
+TEST=0
+for arg in $(cat /proc/cmdline); do
+  case "$arg" in
+    riven.boot=*) BOOT="${arg#riven.boot=}" ;;
+    riven.test=1) TEST=1 ;;
+  esac
+done
+
+# Status lines go to the console, the kernel log, and — when the boot entry
+# asked for a serial console — straight to the serial port, because
+# 'quiet loglevel=3' keeps kernel-log lines off the consoles.
+SERIAL=""
+grep -q 'console=ttyS0' /proc/cmdline && SERIAL=/dev/ttyS0
+report() {
+  echo "$*"
+  echo "riven: $*" > /dev/kmsg 2>/dev/null || true
+  [ -n "$SERIAL" ] && echo "riven: $*" > "$SERIAL" 2>/dev/null || true
+}
+
+W=$'\033[1;37m'; G=$'\033[0;37m'; D=$'\033[2m'; R=$'\033[0m'
+
+riven_minimal() {
+  printf '\033[2J\033[H\n\n'
+  printf '            %s◯%s  %sR I V E N%s\n' "$W" "$R" "$W" "$R"
+  printf '            %s   linux · %s%s\n\n' "$D" "$(cat /etc/riven/kernel.release)" "$R"
+}
+
+riven_cinematic() {
+  printf '\033[2J\033[H\033[?25l'
+  # An circling node traces the ring before the wordmark settles.
+  frames='·      ◜      ◝      ◞      ◟      ◯'
+  for f in $frames; do
+    printf '\033[3;13H%s%s%s' "$W" "$f" "$R"
+    sleep 0.12
+  done
+  printf '\033[2J\033[H\n'
+  sed "s/^/  /" /usr/share/riven/banner.txt
+  printf '\n  %sestablishing riven…%s\n\n\033[?25h' "$D" "$R"
+}
+
+riven_diagnostic() {
+  echo "RIVEN diagnostic boot"
+  echo "  kernel     $(uname -r) $(uname -m)"
+  echo "  cmdline    $(cat /proc/cmdline)"
+  echo "  cpu        $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ //')"
+  echo "  cpus       $(grep -c ^processor /proc/cpuinfo)"
+  echo "  memory     $(awk '/MemTotal/ {printf "%d MiB", $2/1024}' /proc/meminfo)"
+  echo "  firmware   $([ -d /sys/firmware/efi ] && echo UEFI || echo BIOS/legacy)"
+  echo "  block      $(ls /sys/block | tr '\n' ' ')"
+  echo "  net        $(ls /sys/class/net | tr '\n' ' ')"
+  echo "  drm        $(ls /sys/class/drm 2>/dev/null | tr '\n' ' ')"
+  echo "  lsm        $(cat /sys/kernel/security/lsm 2>/dev/null || echo unavailable)"
+}
+
+case "$BOOT" in
+  cinematic)   riven_cinematic ;;
+  diagnostic)  riven_diagnostic ;;
+  interactive) riven_minimal; echo "Interactive boot: press Enter to continue…"; read -r _ ;;
+  *)           riven_minimal ;;
+esac
+
+# --- Self-tests: facts about the booted system, not decoration ------------------
+PASS=0; FAIL=0
+check() {
+  name="$1"; shift
+  if "$@" >/dev/null 2>&1; then
+    report "SELFTEST PASS $name"; PASS=$((PASS + 1))
+  else
+    report "SELFTEST FAIL $name"; FAIL=$((FAIL + 1))
+  fi
+}
+
+mount -t securityfs securityfs /sys/kernel/security 2>/dev/null || true
+check kernel-is-riven      sh -c 'uname -r | grep -q -- -riven'
+check proc-mounted         test -r /proc/cpuinfo
+check devtmpfs             test -c /dev/null
+check tmpfs-writable       sh -c 'echo riven > /tmp/.t && grep -q riven /tmp/.t'
+check ikconfig             test -r /proc/config.gz
+check cgroup2-available    grep -qw cgroup2 /proc/filesystems
+check ext4-available       grep -qw ext4 /proc/filesystems
+check btrfs-available      grep -qw btrfs /proc/filesystems
+check ntfs3-available      grep -qw ntfs3 /proc/filesystems
+check squashfs-available   grep -qw squashfs /proc/filesystems
+check overlay-available    grep -qw overlay /proc/filesystems
+check landlock-lsm         grep -q landlock /sys/kernel/security/lsm
+check ntsync-device        test -c /dev/ntsync
+check os-release           grep -q '^ID=riven$' /etc/os-release
+
+report "SELFTEST SUMMARY pass=$PASS fail=$FAIL firmware=$([ -d /sys/firmware/efi ] && echo uefi || echo bios)"
+if [ "$FAIL" -eq 0 ]; then report "RIVEN_BOOT_OK"; else report "RIVEN_BOOT_FAIL"; fi
+
+if [ "$TEST" = 1 ]; then
+  sync
+  poweroff -f
+fi
+
+echo
+echo "${G}This is the RIVEN Stage-0 smoke image: a BusyBox shell for boot testing.${R}"
+echo "${D}Type 'poweroff -f' to shut down.${R}"
+while true; do
+  setsid cttyhack sh -l
+done

@@ -1,0 +1,12 @@
+[Unit]
+Description=RIVEN automated desktop test probe
+ConditionKernelCommandLine=riven.test=desktop
+After=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/riven/riven-desktop-probe
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=graphical.target

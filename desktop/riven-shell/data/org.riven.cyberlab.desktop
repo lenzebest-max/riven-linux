@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cyber Lab
+GenericName=Learn cybersecurity hands-on
+Comment=Guided hacking missions on safe practice targets, security tools and cheat sheets
+Exec=riven-cyberlab
+Icon=riven-cyberlab
+Categories=Education;Security;System;
+Keywords=hacking;hacker;security;cybersecurity;pentest;penetration;ctf;capture the flag;learn;lab;practice;missions;kali;nmap;exploit;

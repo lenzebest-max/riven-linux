@@ -1,0 +1,18 @@
+#!/bin/sh
+# RIVEN installer step (inside the new system): install the GRUB package that
+# matches this machine's firmware from the .debs carried on the medium, so
+# future GRUB updates arrive through apt. The -bin packages (already present)
+# are what Calamares' bootloader step uses to install GRUB itself.
+set -e
+export DEBIAN_FRONTEND=noninteractive
+CACHE=/var/cache/riven/bootloader
+if [ -d /sys/firmware/efi ]; then flavour=efi; else flavour=pc; fi
+echo "riven-installer: firmware is $flavour"
+if [ -d "$CACHE/$flavour" ] && ls "$CACHE/$flavour"/*.deb >/dev/null 2>&1; then
+  # grub-pc asks where to install on BIOS; Calamares installs GRUB itself, so
+  # answer "nowhere" here to avoid a second, unasked-for install.
+  echo "grub-pc grub-pc/install_devices multiselect" | debconf-set-selections
+  echo "grub-pc grub-pc/install_devices_empty boolean true" | debconf-set-selections
+  dpkg -i "$CACHE/$flavour"/*.deb
+fi
+rm -rf "$CACHE"

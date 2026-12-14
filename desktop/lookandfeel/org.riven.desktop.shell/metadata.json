@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Shell",
+    "KPlugin": {
+        "Id": "org.riven.desktop",
+        "Name": "RIVEN",
+        "Description": "RIVEN shell package: provides the lock screen to KWin's screen locker",
+        "Version": "0.3",
+        "License": "undecided",
+        "Authors": [ { "Name": "RIVEN Linux" } ],
+        "Website": "https://example.invalid/riven"
+    },
+    "X-Plasma-APIVersion": "2"
+}

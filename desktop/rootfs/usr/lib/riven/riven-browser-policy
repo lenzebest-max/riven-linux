@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""RIVEN browser policy: LibreWolf's own policies plus RIVEN's (uBlock Origin always on with RIVEN's
+filter lists, HTTPS-only, no telemetry), merged into the file LibreWolf reads.
+
+LibreWolf's packaged file is diverted to policies.librewolf.json (riven image build), so a LibreWolf
+update replaces only that copy; apt runs this script after every install (80riven-browser-policy)
+and the merged file follows. Run as root; prints what it wrote.
+"""
+import json
+import sys
+from pathlib import Path
+
+DIST = Path("/usr/share/librewolf/distribution")
+UPSTREAM = DIST / "policies.librewolf.json"
+RIVEN = Path("/usr/share/riven/browser/policies.json")
+OUT = DIST / "policies.json"
+
+
+def merge(a, b):
+    """b over a, recursively for objects; lists and values from b replace a's."""
+    out = dict(a)
+    for k, v in b.items():
+        out[k] = merge(out[k], v) if isinstance(out.get(k), dict) and isinstance(v, dict) else v
+    return out
+
+
+def main(argv):
+    root = Path(argv[1]) if len(argv) > 1 else Path("/")          # tests pass a fake root
+    up, ri, out = (root / p.relative_to("/") for p in (UPSTREAM, RIVEN, OUT))
+    if not ri.exists() or not out.parent.is_dir():
+        return 0                                                   # LibreWolf not installed: nothing to do
+    base = json.loads(up.read_text()) if up.exists() else {"policies": {}}
+    merged = {"policies": merge(base.get("policies", {}), json.loads(ri.read_text())["policies"])}
+    text = json.dumps(merged, indent=2, sort_keys=False) + "\n"
+    if not out.exists() or out.read_text() != text:
+        out.write_text(text)
+        print(f"riven-browser-policy: wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

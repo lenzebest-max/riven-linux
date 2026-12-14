@@ -1,0 +1,5 @@
+usr/bin/riven-report
+usr/lib/riven/riven-report-system
+usr/share/polkit-1/actions/org.riven.report.policy
+usr/share/applications/org.riven.report.desktop
+usr/bin/riven-save-report

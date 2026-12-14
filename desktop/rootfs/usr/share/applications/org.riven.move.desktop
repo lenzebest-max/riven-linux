@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RIVEN Move
+GenericName=Move from Windows, macOS or Linux
+Comment=Bring your files, passwords, browser, apps and Wi-Fi from your old computer in one go
+Exec=riven-control --page move
+Icon=document-send
+Categories=System;Utility;
+Keywords=migrate;migration;transfer;windows;mac;macos;import;passwords;switch;move;backup;

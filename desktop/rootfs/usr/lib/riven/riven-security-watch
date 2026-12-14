@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+"""riven-security-watch miners|weekly: background checks started by user timers.
+
+miners  every 2 minutes: alerts once per running crypto-miner (riven-scan miners)
+weekly  once a week: quick scan of Downloads, Desktop and temporary folders
+Alerts are desktop notifications; details are in the Security Center. Nothing leaves the PC.
+"""
+import json, os, subprocess, sys, time
+from pathlib import Path
+
+STATE = Path(os.environ.get("HOME", "/tmp")) / ".local/state/riven/security"
+
+
+def run(args):
+    p = subprocess.run(["/usr/lib/riven/riven-scan", "--json", *args], capture_output=True, text=True)
+    return [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
+
+
+def notify(title, body, urgency="critical"):
+    subprocess.run(["notify-send", "-u", urgency, "-a", "Security Center", "-i", "security-high", title, body])
+
+
+def load_state(path):
+    """A state file that is missing, empty, cut short or not a JSON object (a full disk once left a
+    0-byte miner-alerts.json, and every run then crashed) counts as empty state; the next save
+    replaces it, so the watch heals by itself."""
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, (int, float))}
+
+
+def save_state(path, data):
+    """Write to a temporary file next to it, then rename: a crash or a full disk never leaves a
+    half-written file behind (the old one stays). A failed save is not fatal; the alerts were shown."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp, "w") as f:
+            f.write(json.dumps(data))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+
+
+def main(mode):
+    STATE.mkdir(parents=True, exist_ok=True)
+    if mode == "miners":
+        seen_f = STATE / "miner-alerts.json"
+        seen = load_state(seen_f)
+        now = int(time.time())
+        seen = {k: v for k, v in seen.items() if now - v < 86400}
+        for ev in run(["miners"]):
+            if ev.get("type") != "finding":
+                continue
+            key = f"{ev.get('pid')}:{ev.get('name')}"
+            if key not in seen:
+                notify("Crypto-miner running: " + str(ev.get("name")),
+                       f"Process {ev.get('pid')} looks like a cryptocurrency miner ({'; '.join(ev.get('reasons', [])[:2])}). "
+                       "Open Security Center to end it and remove its files.")
+                seen[key] = now
+        save_state(seen_f, seen)
+    elif mode == "weekly":
+        evs = run(["scan", "--profile", "quick"])
+        done = next((e for e in evs if e.get("type") == "done"), {})
+        if done.get("findings"):
+            notify("Weekly scan: %d finding(s)" % done["findings"], "Open Security Center to review and quarantine them.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "miners"))

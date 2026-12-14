@@ -1,0 +1,14 @@
+# RIVEN: no bouncing "busy" cursor while an app starts. The dock shows launch feedback itself
+# (the app's key hops until its window appears), so the cursor stays a normal pointer.
+# Read by KWin's startup-feedback effect (also switched off in kwinrc [Plugins]).
+[FeedbackStyle]
+BusyCursor=false
+TaskbarButton=false
+
+[BusyCursorSettings]
+Bouncing=false
+Blinking=false
+Timeout=3
+
+[TaskbarButtonSettings]
+Timeout=3

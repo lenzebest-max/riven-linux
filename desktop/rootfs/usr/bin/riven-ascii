@@ -1,0 +1,451 @@
+#!/usr/bin/python3
+"""riven-ascii: small looping terminal animations in RIVEN colours (the Leviathan, a fan, a windmill, rain).
+
+  riven-ascii              play them all, a new one every 15 seconds
+  riven-ascii leviathan    play one: leviathan, fan, windmill or rain
+  riven-ascii --cycle N    change animation every N seconds (0 = never; with a name: start there)
+  riven-ascii --no-box     no outline (for a tiled pane that already has one)
+  riven-ascii --intro      draw the RIVEN logo in (under a second) where the welcome splash puts it, then
+                           return: the terminal's welcome splash runs this just before fastfetch
+
+Keys: q or Esc quits (Ctrl+C too), n / Space next, p previous, 1-4 pick one.
+"""
+import sys; sys.dont_write_bytecode = True
+import math, os, random, select, signal, termios, time, tty
+
+NAMES = ("leviathan", "fan", "windmill", "rain")
+FPS = 15
+
+# The Leviathan as the welcome splash draws it: fastfetch's logo file, "$1".."$4" pick the colour.
+LOGO_FILE = os.environ.get("RIVEN_LOGO_FILE", "/usr/share/riven/terminal/riven-logo.txt")
+LOGO_RGB = {"1": (201, 176, 255), "2": (168, 121, 255), "3": (138, 92, 240), "4": (113, 59, 222)}
+LOGO_KEY = {"1": "hi", "2": "lav", "3": "lav", "4": "vio"}
+GLINT = (246, 240, 255)
+
+# RIVEN colours: Lavender, Royal Violet, Silver, a dim violet-grey, a deep violet.
+RGB = {"hi": (201, 176, 255), "lav": (168, 121, 255), "vio": (113, 59, 222),
+       "txt": (232, 229, 240), "dim": (74, 72, 96), "deep": (63, 35, 128)}
+C256 = {"hi": 183, "lav": 141, "vio": 98, "txt": 254, "dim": 60, "deep": 54}
+C16 = {"hi": "95", "lav": "95", "vio": "35", "txt": "97", "dim": "90", "deep": "35"}
+
+
+def colour_codes():
+    ct = os.environ.get("COLORTERM", "")
+    term = os.environ.get("TERM", "")
+    if ct in ("truecolor", "24bit") or os.environ.get("KONSOLE_VERSION"):
+        codes = {k: "\x1b[38;2;%d;%d;%dm" % v for k, v in RGB.items()}
+        codes["_rgb"] = True
+        return codes
+    if "256" in term:
+        return {k: "\x1b[38;5;%dm" % v for k, v in C256.items()}
+    return {k: "\x1b[%sm" % v for k, v in C16.items()}
+
+
+def esc(codes, col):
+    """Escape for a colour: a palette name, or an (r, g, b) tuple (exact in 24-bit terminals, nearest
+    palette colour elsewhere)."""
+    if not isinstance(col, tuple):
+        return codes[col] if col else "\x1b[0m"
+    if codes.get("_rgb"):
+        return "\x1b[38;2;%d;%d;%dm" % col
+    return codes["hi" if sum(col) > 600 else "lav" if sum(col) > 420 else "vio"]
+
+
+def mix(a, b, k):
+    return tuple(int(round(x + (y - x) * k)) for x, y in zip(a, b))
+
+
+def load_logo():
+    """[(column, char, colour group)] per line, leading spaces kept as columns."""
+    try:
+        with open(LOGO_FILE, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = ["$1R I V E N"]
+    rows = []
+    for ln in lines:
+        cells, cur, x, i = [], "1", 0, 0
+        while i < len(ln):
+            if ln[i] == "$" and i + 1 < len(ln) and ln[i + 1].isdigit():
+                cur, i = ln[i + 1], i + 2
+                continue
+            if ln[i] != " ":
+                cells.append((x, ln[i], cur))
+            x, i = x + 1, i + 1
+        rows.append(cells)
+    while rows and not rows[-1]:
+        rows.pop()
+    return rows
+
+
+def logo_width(logo):
+    return max((c[0] + 1 for row in logo for c in row), default=0)
+
+
+class Canvas:
+    """A grid of (char, colour) cells, drawn in one write per frame."""
+
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+        self.cells = [[(" ", None)] * w for _ in range(h)]
+
+    def put(self, x, y, ch, col=None):
+        x, y = int(round(x)), int(round(y))
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.cells[y][x] = (ch, col)
+
+    def text(self, x, y, s, col=None):
+        for i, ch in enumerate(s):
+            self.put(x + i, y, ch, col)
+
+    def render(self, codes, ox, oy):
+        out = []
+        for y, row in enumerate(self.cells):
+            line, cur = ["\x1b[%d;%dH" % (oy + y + 1, ox + 1)], None
+            for ch, col in row:
+                if col != cur:
+                    line.append(esc(codes, col))
+                    cur = col
+                line.append(ch)
+            line.append("\x1b[0m")
+            out.append("".join(line))
+        return "".join(out)
+
+
+# --- the animations: each one draws frame t onto a canvas -------------------------------------
+
+def glint_at(x, y, t, span, speed=1.4, width=5.0):
+    """0..1: how much a diagonal band of light that sweeps across the logo lights cell (x, y)."""
+    c = (t * speed) % (span + 40) - 20
+    return max(0.0, 1.0 - abs(x + 2 * y - c) / width)
+
+
+def draw_leviathan(cv, t, state):
+    """The RIVEN Leviathan: a band of light sweeps along the serpent, it breathes, bubbles rise."""
+    logo = state.get("logo")
+    if logo is None:
+        logo = state["logo"] = load_logo()
+    lw, lh = logo_width(logo), len(logo)
+    if cv.w < lw + 2 or cv.h < lh:                   # too small for the serpent: the name, glinting
+        word = "R I V E N"
+        ox, oy = max(0, (cv.w - len(word)) // 2), cv.h // 2
+        for i, ch in enumerate(word):
+            if ch != " ":
+                cv.put(ox + i, oy, ch, mix(RGB["lav"], GLINT, glint_at(i, 0, t, len(word), 0.8, 2.5)))
+        return
+    caption = cv.h >= lh + 3
+    ox = (cv.w - lw) // 2
+    oy = max(0, (cv.h - lh - (2 if caption else 0)) // 2)
+    # bubbles, drawn first so the serpent stays in front
+    bubbles = state.setdefault("bubbles", [])
+    if len(bubbles) < max(3, lw // 6) and random.random() < 0.35:
+        bubbles.append([random.uniform(ox - 4, ox + lw + 4), float(oy + lh + 1), random.uniform(0.15, 0.4)])
+    alive = []
+    for b in bubbles:
+        b[1] -= b[2]
+        if b[1] > oy - 2:
+            rise = (oy + lh + 1) - b[1]
+            cv.put(b[0] + 0.6 * math.sin(b[1] * 0.7), b[1], "·" if rise < 6 else "∘" if rise < 14 else "°",
+                   "deep" if rise < 6 else "vio" if rise < 14 else "dim")
+            alive.append(b)
+    bubbles[:] = alive
+    breath = 0.5 + 0.5 * math.sin(t * 2 * math.pi / (FPS * 5))  # one slow breath every 5 s
+    span = lw + 2 * lh
+    for y, row in enumerate(logo):
+        for x, ch, grp in row:
+            base = mix(RGB["deep"], LOGO_RGB.get(grp, RGB["lav"]), 0.82 + 0.18 * breath)
+            cv.put(ox + x, oy + y, ch, mix(base, GLINT, 0.85 * glint_at(x, y, t, span)))
+    if caption:
+        word = "R I V E N"
+        wx = ox + (lw - len(word)) // 2
+        for i, ch in enumerate(word):
+            if ch != " ":
+                cv.put(wx + i, oy + lh + 1, ch, mix(RGB["txt"], GLINT, glint_at(i * 3, lh, t, span)))
+
+
+def intro(out):
+    """Draw the logo in where fastfetch's welcome splash prints it (top padding 1, left padding 2), in under
+    a second, ending on fastfetch's own colours; fastfetch then writes over it and adds the details."""
+    logo = load_logo()
+    lw, lh = logo_width(logo), len(logo)
+    try:
+        size = os.get_terminal_size(out.fileno())
+    except OSError:
+        return 0
+    if lh == 0 or size.columns < lw + 4 or size.lines < lh + 3:
+        return 0
+    codes = colour_codes()
+    top, left, fps = 2, 3, 30
+    reveal, sweep = 14, 12
+    span = lw + 2 * lh
+
+    def paint(colour_of, upto=lh):
+        parts = []
+        for y, row in enumerate(logo[:upto]):
+            parts.append("\x1b[%d;%dH" % (top + y, left))
+            cur, x0 = None, 0
+            for x, ch, grp in row:
+                if x > x0:
+                    parts.append("\x1b[%dC" % (x - x0))      # skip the gaps: leave the background alone
+                col = colour_of(x, y, grp)
+                if col != cur:
+                    parts.append(esc(codes, col))
+                    cur = col
+                parts.append(ch)
+                x0 = x + 1
+        parts.append("\x1b[0m")
+        return "".join(parts)
+
+    try:
+        out.write("\x1b[?25l\x1b[0m\x1b[2J\x1b[H")
+        for f in range(reveal):                       # a scan line draws the serpent from the top down
+            front = (f + 1) * lh / reveal
+            out.write(paint(lambda x, y, g: mix(LOGO_RGB.get(g, LOGO_RGB["2"]), GLINT, max(0.0, 1.0 - (front - y) / 3.0) * 0.9)
+                            if y > front - 3 else LOGO_RGB.get(g, LOGO_RGB["2"]), upto=min(lh, int(math.ceil(front)))))
+            out.flush()
+            time.sleep(1.0 / fps)
+        for f in range(sweep):                        # then one glint runs along it
+            c = -6 + (span + 12) * f / (sweep - 1)
+            out.write(paint(lambda x, y, g: mix(LOGO_RGB.get(g, LOGO_RGB["2"]), GLINT, 0.85 * max(0.0, 1.0 - abs(x + 2 * y - c) / 5.0))))
+            out.flush()
+            time.sleep(1.0 / fps)
+        out.write(paint(lambda x, y, g: LOGO_RGB.get(g, LOGO_RGB["2"])))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        out.write("\x1b[0m\x1b[H\x1b[?25h")
+        out.flush()
+    return 0
+
+
+def draw_fan(cv, t, state):
+    """A three-blade fan in a round guard, spinning."""
+    r_max = max(2.0, min((cv.h - 1) / 2.0, (cv.w - 2) / 4.0))
+    cx, cy = (cv.w - 1) // 2, (cv.h - 1) // 2
+    phase = t * 0.55
+    for y in range(cv.h):
+        for x in range(cv.w):
+            dx, dy = (x - cx) / 2.0, y - cy
+            r = math.hypot(dx, dy)
+            if r > r_max + 0.5:
+                continue
+            if r < 0.4:
+                cv.put(x, y, "◉", "hi")
+                continue
+            if abs(r - r_max) < 0.5:                       # the guard ring
+                cv.put(x, y, "•" if (x + y) % 2 else "·", "vio")
+                continue
+            if r > r_max - 0.6:
+                continue
+            a = math.atan2(dy, dx) - phase + r * 0.18      # slight curve on the blades
+            pos = (a * 3 / (2 * math.pi)) % 1.0
+            if pos < 0.30:
+                edge = pos < 0.06 or pos > 0.24
+                cv.put(x, y, "▒" if edge else "█", "vio" if edge else "lav")
+            elif (x * 7 + y * 3) % 11 == 0:
+                cv.put(x, y, "·", "deep")
+
+
+def line_char(angle):
+    """A line character for a direction on screen (angle in radians, y pointing down)."""
+    a = math.degrees(angle) % 180
+    if a < 22.5 or a >= 157.5:
+        return "─"
+    if a < 67.5:
+        return "╲"
+    if a < 112.5:
+        return "│"
+    return "╱"
+
+
+def draw_windmill(cv, t, state):
+    """A windmill on a hill, its four sails turning."""
+    ground = cv.h - 1
+    size = max(3, min(cv.h // 2, (cv.w - 2) // 5, 7))
+    hx, hy = cv.w // 2, max(size, ground - size - 3)
+    # ground and grass
+    for x in range(cv.w):
+        cv.put(x, ground, "▔", "dim")
+        if (x * 5) % 7 == 0:
+            cv.put(x, ground - 1, ",", "deep")
+    # tower: a narrow trapezoid from the hub down to the ground
+    for i, y in enumerate(range(hy + 1, ground)):
+        half = 1 + i // 3
+        cv.put(hx - half, y, "╱", "vio")
+        cv.put(hx + half, y, "╲", "vio")
+        if y == ground - 2:
+            cv.put(hx, y, "▮", "lav")
+    cv.put(hx, hy + 1, "▔", "vio")
+    # sails
+    phase = t * 0.35
+    for k in range(4):
+        a = phase + k * math.pi / 2
+        ca, sa = math.cos(a), math.sin(a)
+        ch = line_char(a)
+        n = size * 2
+        for s in range(1, n + 1):
+            f = s / 2.0
+            x, y = hx + ca * f * 2.0, hy + sa * f
+            cv.put(x, y, ch, "lav")
+            if s > n // 3:                                 # the sail cloth beside the spar
+                px, py = -sa, ca
+                cv.put(x + px * 2.0, y + py, "░" if s % 2 else "▒", "vio")
+    cv.put(hx, hy, "✱", "hi")
+
+
+def draw_rain(cv, t, state):
+    """Rain falling at three depths, splashing on the ground."""
+    ground = cv.h - 1
+    drops = state.setdefault("drops", [])
+    splashes = state.setdefault("splashes", [])
+    want = max(4, cv.w * cv.h // 28)
+    while len(drops) < want:
+        depth = random.choice((0, 1, 1, 2))
+        drops.append([random.uniform(0, cv.w - 1), random.uniform(-cv.h, 0), depth])
+    del drops[want:]
+    for x in range(cv.w):
+        cv.put(x, ground, "▁", "dim")
+    alive = []
+    for sx, sy, age in splashes:
+        if age < 3:
+            cv.put(sx, ground - 1, "·˙'"[age] if age < 2 else "˙", "lav" if age == 0 else "vio")
+            if age == 0:
+                cv.put(sx - 1, ground - 1, "'", "deep")
+                cv.put(sx + 1, ground - 1, "'", "deep")
+            alive.append([sx, sy, age + 1])
+    splashes[:] = alive
+    for d in drops:
+        speed = (0.45, 0.8, 1.2)[d[2]]
+        col_head, col_tail = (("deep", "deep"), ("vio", "deep"), ("hi", "lav"))[d[2]]
+        d[1] += speed
+        if d[1] >= ground - 1:
+            if d[2] > 0:
+                splashes.append([d[0], ground - 1, 0])
+            d[0], d[1] = random.uniform(0, cv.w - 1), random.uniform(-4, 0)
+            continue
+        cv.put(d[0], d[1], "│" if d[2] == 2 else "╎", col_head)
+        if d[2] > 0:
+            cv.put(d[0], d[1] - 1, "╎" if d[2] == 2 else "'", col_tail)
+
+
+DRAW = {"leviathan": draw_leviathan, "fan": draw_fan, "windmill": draw_windmill, "rain": draw_rain}
+
+
+# --- terminal handling -------------------------------------------------------------------------
+
+def boxed(cols, rows, allow):
+    """Area for the animation; a thin outline around it when there is room."""
+    if allow and cols >= 24 and rows >= 9:
+        return True, 1, 1, cols - 2, rows - 2
+    return False, 0, 0, cols, rows
+
+
+def frame(name, t, state, codes, cols, rows, hint, allow_box=True):
+    box, ox, oy, w, h = boxed(cols, rows, allow_box)
+    cv = Canvas(w, h)
+    DRAW[name](cv, t, state)
+    out = [cv.render(codes, ox, oy)]
+    if box:
+        lav, dim, txt, rst = codes["lav"], codes["dim"], codes["txt"], "\x1b[0m"
+        rest = "─" * max(0, cols - 5 - len(name))
+        out.append("\x1b[1;1H%s┌─ %s%s%s %s┐" % (lav, txt, name, lav, rest))
+        for y in range(2, rows):
+            out.append("\x1b[%d;1H│\x1b[%d;%dH│" % (y, y, cols))
+        foot = " q quit · n next " if hint else ""
+        if len(foot) > cols - 4:
+            foot = ""
+        line = "─" * (cols - 2 - len(foot)) + (dim + foot + lav if foot else "")
+        out.append("\x1b[%d;1H└%s┘%s" % (rows, line, rst))
+    return "".join(out)
+
+
+def main(argv):
+    first, cycle, allow_box = None, None, True
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        if a == "--intro":
+            return intro(sys.stdout) if sys.stdout.isatty() else 0
+        if a == "--no-box":
+            allow_box = False
+        elif a == "--cycle" and args:
+            try:
+                cycle = max(0.0, float(args.pop(0)))
+            except ValueError:
+                print("riven-ascii: --cycle wants a number of seconds", file=sys.stderr)
+                return 2
+        elif a in NAMES:
+            first = a
+        else:
+            print("riven-ascii: unknown choice %r (leviathan, fan, windmill or rain)" % a, file=sys.stderr)
+            return 2
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("riven-ascii: open it in a terminal window", file=sys.stderr)
+        return 2
+
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    out = sys.stdout
+
+    def stop(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    codes = colour_codes()
+    if cycle is None:                                       # one named animation stays; none named: all
+        cycle = 0.0 if first else 15.0
+    idx = NAMES.index(first or NAMES[0])
+    state, t, switched, last_size = {}, 0, time.monotonic(), None
+    try:
+        tty.setcbreak(fd)                                   # keys without Enter; Ctrl+C still works
+        out.write("\x1b[?1049h\x1b[?25l\x1b[2J")
+        out.flush()
+        while True:
+            size = os.get_terminal_size(out.fileno())
+            cols, rows = max(1, size.columns), max(1, size.lines)
+            if (cols, rows) != last_size:
+                out.write("\x1b[0m\x1b[2J")
+                last_size, state = (cols, rows), {}
+            name = NAMES[idx]
+            out.write(frame(name, t, state, codes, cols, rows, hint=True, allow_box=allow_box))
+            out.flush()
+            t += 1
+            ready, _, _ = select.select([fd], [], [], 1.0 / FPS)
+            if ready:
+                keys = os.read(fd, 32).decode("utf-8", "replace")
+                new = idx
+                if keys in ("q", "Q", "\x1b") or keys[:1] in ("q", "Q"):
+                    break
+                if keys[:1] in ("n", "N", " ") or keys == "\x1b[C":
+                    new = (idx + 1) % len(NAMES)
+                elif keys[:1] in ("p", "P") or keys == "\x1b[D":
+                    new = (idx - 1) % len(NAMES)
+                elif keys[:1] in ("1", "2", "3", "4"):
+                    new = int(keys[0]) - 1
+                if new != idx:
+                    idx, state, switched = new, {}, time.monotonic()
+                    out.write("\x1b[0m\x1b[2J")
+            if cycle > 0 and time.monotonic() - switched >= cycle:
+                idx, state, switched = (idx + 1) % len(NAMES), {}, time.monotonic()
+                out.write("\x1b[0m\x1b[2J")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        try:
+            out.write("\x1b[0m\x1b[?25h\x1b[?1049l")
+            out.flush()
+        except OSError:
+            pass
+        try:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        except termios.error:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

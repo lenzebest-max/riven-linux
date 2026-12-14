@@ -1,0 +1,6 @@
+// RIVEN live media only (installed to /etc/polkit-1/rules.d at boot, in RAM, by
+// riven-live-setup): the live user may administer the machine without a password.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "riven" && subject.local && subject.active)
+        return polkit.Result.YES;
+});

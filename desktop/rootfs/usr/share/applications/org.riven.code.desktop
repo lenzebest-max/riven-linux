@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kate presented as "Code Editor" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Code Editor
+GenericName=Code editor
+Comment=Edit code and projects
+Icon=riven-code
+Exec=kate -b %U
+TryExec=kate
+Terminal=false
+Categories=Qt;KDE;Utility;TextEditor;Development;
+Keywords=code;editor;programming;developer;kate;
+StartupNotify=true
+StartupWMClass=org.kde.kate
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kate

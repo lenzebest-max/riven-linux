@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RIVEN · simulator</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="sim.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="mark.svg" alt="" class="mark">
+      <span class="wordmark" id="wordmark" data-text="R I V E N">R I V E N</span>
+      <span class="sub">simulator</span>
+    </div>
+    <div class="pill" id="pill"><span class="dot"></span><span id="pill-text">connecting…</span></div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="screen-frame">
+        <div id="screen" class="screen" tabindex="0" aria-label="RIVEN virtual machine screen"></div>
+        <div id="overlay" class="overlay">
+          <div class="ring" aria-hidden="true"><span>◜</span></div>
+          <p id="overlay-text">starting virtual machine…</p>
+          <button id="overlay-power" class="btn primary" hidden>Power on</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="seg" role="radiogroup" aria-label="Firmware">
+          <button class="seg-btn" data-fw="bios" role="radio">BIOS</button>
+          <button class="seg-btn" data-fw="uefi" role="radio">UEFI</button>
+        </div>
+        <button class="btn" id="btn-power">Power off</button>
+        <button class="btn" id="btn-reset">Reset</button>
+        <button class="btn" id="btn-cad" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+        <button class="btn" id="btn-full">Fullscreen</button>
+        <span class="hint">Click the screen to type. At the boot menu, use ↑ ↓ and Enter to pick a boot style.</span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card chamfer">
+        <h2>Boot</h2>
+        <div class="boot-state" id="boot-state">—</div>
+        <ul class="tests" id="tests"></ul>
+      </section>
+
+      <section class="card">
+        <h2>Machine</h2>
+        <dl class="kv" id="machine"></dl>
+      </section>
+
+      <section class="card grow">
+        <h2>Serial console <span class="muted">ttyS0</span></h2>
+        <pre class="serial" id="serial"></pre>
+      </section>
+
+      <section class="card">
+        <h2>Automated boot tests</h2>
+        <ul class="history" id="history"></ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <span>A real QEMU virtual machine running the RIVEN ISO, not a mock-up.</span>
+    <span class="muted">localhost only · no external requests</span>
+    <span class="tick" title="◯">│</span>
+  </footer>
+
+  <script type="module" src="sim.js"></script>
+</body>
+</html>

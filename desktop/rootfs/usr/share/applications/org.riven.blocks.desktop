@@ -1,0 +1,17 @@
+[Desktop Entry]
+# RIVEN wrapper: org.kde.kblocks presented as "Blocks" (map: /usr/share/riven/apps/wrappers.json).
+# The real app keeps its own name and licence in Help > About.
+Type=Application
+Name=Blocks
+GenericName=Falling blocks game
+Comment=Stack the falling blocks and clear full lines
+Icon=riven-blocks
+Exec=kblocks
+TryExec=kblocks
+Terminal=false
+Categories=Qt;KDE;Game;BlocksGame;
+Keywords=blocks;falling blocks;puzzle;arcade;kblocks;
+StartupNotify=true
+StartupWMClass=org.kde.kblocks
+OnlyShowIn=RIVEN;
+X-RIVEN-Wraps=org.kde.kblocks

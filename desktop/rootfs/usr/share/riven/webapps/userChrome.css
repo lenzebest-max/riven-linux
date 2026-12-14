@@ -1,0 +1,4 @@
+/* RIVEN web app window: only the page (riven-webapp copies this into the app's own profile). */
+#TabsToolbar, #nav-bar, #PersonalToolbar, #toolbar-menubar:not([inactive]) { visibility: collapse !important; }
+#titlebar { visibility: collapse !important; }
+#sidebar-main, #sidebar-box, #sidebar-splitter { display: none !important; }

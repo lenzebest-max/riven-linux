@@ -1,0 +1,18 @@
+[Unit]
+Description=RIVEN background maintenance (virus database updates, security audits, package and disk housekeeping)
+Documentation=man:systemd.slice(5) man:systemd.resource-control(5)
+Before=slices.target
+
+# Services are moved in here by drop-ins named 60-riven-background.conf next to their units.
+# This slice sits beside user.slice (your apps) and system.slice, not inside them, so its weight
+# counts against your apps directly.
+[Slice]
+# When every CPU core is busy, everything in here together gets about 1/20 of the CPU (weight 10
+# against 100 + 100), so a scan or database test never slows the app in front of you, yet still
+# finishes. Not "idle": a job that is starved completely can sit on a lock (apt, the virus
+# database) that the app you just opened then waits for.
+CPUWeight=10
+# The same for disk time where the I/O scheduler supports weights (bfq: spinning disks, slow USB
+# sticks; see /usr/lib/udev/rules.d/60-riven-iosched.rules). The services also run in the
+# "idle" I/O class, which mq-deadline honours too.
+IOWeight=10

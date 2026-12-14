@@ -1,0 +1,7 @@
+# RIVEN defaults for the Calculator (KCalc). The account's own ~/.config/kcalcrc wins over these.
+# Simple mode with the history list, no beep, digits grouped (1,234,567).
+[General]
+CalculatorMode=simple
+ShowHistory=true
+beep=false
+groupdigits=true

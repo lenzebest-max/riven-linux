@@ -1,0 +1,173 @@
+#!/bin/sh
+# RIVEN automated test, installed side (kernel option riven.test.installed=1, added only on
+# the test disk by install-driver). Progress is kept in /home (a separate subvolume that
+# rollbacks never touch), so each boot continues where the last one stopped.
+#
+# tests/installer/qemu-install-test.sh (phase B):
+#   stage 0  report the installed system, apt pre/post snapshots, lock screen with the
+#            password, diagnostic report, then rollback: snapshot -> change the system
+#            and a personal file -> restore -> reboot
+#   stage 1  the system change must be gone, the personal file must remain -> power off
+# tests/installer/qemu-update-test.sh (phase C, needs the test repository on 10.0.2.2:8090):
+#   stage 2  enable RIVEN's repository, full upgrade (new RIVEN packages + new kernel ABI)
+#   stage 3  new kernel and packages running -> restore the automatic pre-update snapshot
+#   stage 4  old kernel and packages back -> undo the restore
+#   stage 5  update back -> snapshot for the snapshot-boot test -> reboot into it (host
+#            picks it from GRUB's "RIVEN snapshots" menu)
+#   stage 6  running a snapshot with a RAM overlay; writes must not persist -> reboot
+#   stage 7  normal system again, overlay writes gone -> power off
+. /usr/lib/riven/tests/lib.sh
+STAGE=/home/.riven-test-stage
+stage=$(cat $STAGE 2>/dev/null || echo 0)
+next() { echo "$1" > $STAGE; sync; }
+out "INSTALLED checks stage $stage (user $user, kernel $(uname -r), riven-shell $(dpkg-query -W -f='${Version}' riven-shell 2>/dev/null))"
+APT="-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold"
+REPO=http://10.0.2.2:8090
+latest_apt_pre() { snapper --no-dbus --csvout -c root list --columns number,type,description | awk -F, '$2 == "pre" && $3 == "apt" {n = $1} END {print n}'; }
+
+case "$stage" in
+0)
+  out "ROOT $(findmnt -no SOURCE,FSTYPE,OPTIONS /)"
+  out "SUBVOLUMES $(btrfs subvolume list / | awk '{print $NF}' | tr '\n' ' ')"
+  out "LIVE-REMNANTS user-riven=$(grep -c '^riven:' /etc/passwd) sudo-live=$(ls /etc/sudoers.d/90-riven-live 2>/dev/null | wc -l) polkit-live=$(ls /etc/polkit-1/rules.d/49-riven-live.rules 2>/dev/null | wc -l) installer=$(ls /usr/share/applications/org.riven.installer.desktop 2>/dev/null | wc -l) calamares=$(command -v calamares | wc -l) live-pkgs=$(dpkg-query -W -f='${Package} ${db:Status-Abbrev}\n' riven-installer riven-live live-boot 2>/dev/null | grep -c ' ii')"
+  out "PACKAGES $(dpkg-query -W -f='${Package}=${Version} ' 'riven-*' 'linux-image-*riven*' 2>/dev/null)"
+  out "APT-SOURCES $(grep -h -E '^(Enabled|URIs)' /etc/apt/sources.list.d/riven.sources | tr '\n' ' ')"
+  out "FAILED-UNITS $(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')"
+  [ -d /sys/firmware/efi ] && out "EFI $(efibootmgr | grep -i -E 'riven|BootCurrent' | tr '\n' ' ')"
+  out "CRYPT $(lsblk -rno NAME,TYPE | awk '$2 == "crypt" {print $1}' | tr '\n' ' ')"
+  out "SNAPPER $(snapper --no-dbus -c root list --columns number,type,description | tail -n +3 | tr '\n' ';')"
+  out "GRUB-SNAPSHOT-ENTRIES $(grep -c 'riven-snapshot-' /boot/grub/grub.cfg)"
+
+  # Automatic snapshots around apt (needs the network; QEMU user networking provides it).
+  before=$(snapper --no-dbus -c root list --columns number | tail -n +3 | wc -l)
+  if timeout 300 apt-get update -qq >/dev/null 2>&1 && timeout 300 apt-get install --reinstall -y -qq nano >/dev/null 2>&1; then
+    after=$(snapper --no-dbus -c root list --columns number | tail -n +3 | wc -l)
+    out "APT-SNAPSHOTS before=$before after=$after $(snapper --no-dbus -c root list --columns number,type,description | tail -n 2 | tr '\n' ';')"
+    [ $((after - before)) -ge 2 ] && out "APT-SNAPSHOTS_OK" || out "APT-SNAPSHOTS_FAIL"
+  else
+    out "APT-SNAPSHOTS_SKIPPED no network or apt failed"
+  fi
+
+  lock_test "$TEST_PASSWORD" || true
+  report_test || true
+
+  # Rollback
+  n=$(riven-recovery create "rollback test baseline" | tail -n 1)
+  out "ROLLBACK baseline snapshot $n"
+  echo "made after snapshot $n" > /etc/riven-rollback-canary
+  echo "personal file" > "/home/$user/riven-keep.txt"; chown "$user" "/home/$user/riven-keep.txt"
+  riven-recovery restore "$n" 2>&1 | while IFS= read -r x; do out "ROLLBACK $x"; done
+  next 1
+  out "ROLLBACK rebooting"
+  sleep 2; systemctl reboot
+  ;;
+1)
+  canary=$([ -e /etc/riven-rollback-canary ] && echo present || echo gone)
+  keep=$([ -e "/home/$user/riven-keep.txt" ] && echo present || echo gone)
+  out "ROLLBACK after restart: system change $canary (expected gone), personal file $keep (expected present)"
+  out "ROLLBACK saved systems: $(riven-recovery restores | tr '\n' ' ')"
+  if [ "$canary" = gone ] && [ "$keep" = present ]; then out "ROLLBACK_OK"; else out "ROLLBACK_FAIL"; fi
+  next 2
+  out "INSTALLED_DONE"
+  sleep 2; systemctl poweroff
+  ;;
+2)
+  if ! curl -fsS -o /dev/null "$REPO/dists/stable/InRelease"; then
+    out "UPDATE_SKIPPED no test repository at $REPO"; sleep 2; systemctl poweroff; exit 0
+  fi
+  echo "$(uname -r) $(dpkg-query -W -f='${Version}' riven-shell)" > /home/.riven-test-before
+  # What a person does to turn the RIVEN repository on (it ships disabled until hosted).
+  sed -i -e 's/^Enabled: no/Enabled: yes/' -e "s|^URIs: .*|URIs: $REPO|" /etc/apt/sources.list.d/riven.sources
+  out "UPDATE source $(grep -h -E '^(Enabled|URIs)' /etc/apt/sources.list.d/riven.sources | tr '\n' ' ')"
+  if ! timeout 900 apt-get update > /run/riven-apt-update.log 2>&1; then
+    tail -n 15 /run/riven-apt-update.log | while IFS= read -r l; do out "UPDATE-LOG $l"; done
+    out "UPDATE_FAIL apt-get update"; sleep 2; systemctl poweroff; exit 1
+  fi
+  out "UPDATE candidates $(apt list --upgradable 2>/dev/null | grep -E '^(riven|linux-)' | cut -d/ -f1 | tr '\n' ' ')"
+  # shellcheck disable=SC2086
+  if ! timeout 2400 env DEBIAN_FRONTEND=noninteractive apt-get -y $APT full-upgrade > /run/riven-apt-upgrade.log 2>&1; then
+    tail -n 25 /run/riven-apt-upgrade.log | while IFS= read -r l; do out "UPDATE-LOG $l"; done
+    out "UPDATE_FAIL apt-get full-upgrade"; sleep 2; systemctl poweroff; exit 1
+  fi
+  pre=$(latest_apt_pre)
+  echo "$pre" > /home/.riven-test-pre
+  out "UPDATE installed $(dpkg-query -W -f='${Package}=${Version} ' 'riven-shell' 'linux-image-riven' 'linux-image-*riven*' 2>/dev/null)"
+  out "UPDATE automatic snapshot before the upgrade: $pre; GRUB default: $(grep -m1 -o "menuentry '[^']*'" /boot/grub/grub.cfg)"
+  out "UPDATE kernels in /boot: $(ls /boot | grep vmlinuz | tr '\n' ' ')"
+  next 3
+  sleep 2; systemctl reboot
+  ;;
+3)
+  read -r old_k old_v < /home/.riven-test-before
+  new_v=$(dpkg-query -W -f='${Version}' riven-shell)
+  out "UPDATE after reboot: kernel $old_k -> $(uname -r), riven-shell $old_v -> $new_v, desktop up"
+  if [ "$(uname -r)" != "$old_k" ] && [ "$new_v" != "$old_v" ] && dpkg --compare-versions "$new_v" gt "$old_v"; then
+    out "UPDATE_OK"
+  else
+    out "UPDATE_FAIL the new kernel or packages are not running"
+  fi
+  # Diagnostic report on the installed system, in a boot where no test key requests were
+  # logged (stage 0's result can include the test password from older test hooks).
+  report_test || true
+  pre=$(cat /home/.riven-test-pre)
+  out "UPDATE-ROLLBACK restoring the automatic pre-update snapshot $pre"
+  riven-recovery restore "$pre" 2>&1 | while IFS= read -r x; do out "UPDATE-ROLLBACK $x"; done
+  next 4
+  sleep 2; systemctl reboot
+  ;;
+4)
+  read -r old_k old_v < /home/.riven-test-before
+  now_v=$(dpkg-query -W -f='${Version}' riven-shell)
+  out "UPDATE-ROLLBACK after reboot: kernel $(uname -r) (expected $old_k), riven-shell $now_v (expected $old_v)"
+  if [ "$(uname -r)" = "$old_k" ] && [ "$now_v" = "$old_v" ]; then out "UPDATE-ROLLBACK_OK"; else out "UPDATE-ROLLBACK_FAIL"; fi
+  saved=$(riven-recovery restores | head -n 1)
+  out "UNDO switching back to $saved (saved systems: $(riven-recovery restores | tr '\n' ' '))"
+  riven-recovery undo "$saved" 2>&1 | while IFS= read -r x; do out "UNDO $x"; done
+  next 5
+  sleep 2; systemctl reboot
+  ;;
+5)
+  read -r old_k old_v < /home/.riven-test-before
+  now_v=$(dpkg-query -W -f='${Version}' riven-shell)
+  out "UNDO after reboot: kernel $(uname -r), riven-shell $now_v (expected the updated system)"
+  if [ "$(uname -r)" != "$old_k" ] && [ "$now_v" != "$old_v" ]; then out "UNDO_OK"; else out "UNDO_FAIL"; fi
+  # Snapshot boot: a marker that exists only inside the new snapshot.
+  echo "inside snapshot" > /etc/riven-snapshot-marker
+  n=$(riven-recovery create "snapshot boot test" | tail -n 1)
+  rm -f /etc/riven-snapshot-marker
+  echo "$n" > /home/.riven-test-snap
+  out "SNAPSHOT-BOOT created snapshot $n; menu: $(grep -o "menuentry 'Snapshot [^']*'" /boot/grub/grub.cfg | head -n 3 | tr '\n' ' ')"
+  next 6
+  out "NEXTBOOT snapshot $n"
+  sleep 2; systemctl reboot
+  ;;
+6)
+  n=$(cat /home/.riven-test-snap)
+  insnap=$(grep -qw 'riven.snapshot=1' /proc/cmdline && echo yes || echo no)
+  rootfs=$(findmnt -no FSTYPE /)
+  marker=$([ -e /etc/riven-snapshot-marker ] && echo present || echo absent)
+  status=$(riven-recovery status | tr '\n' ' ')
+  echo "written while running a snapshot" > /etc/riven-overlay-canary
+  out "SNAPSHOT-BOOT snapshot-cmdline=$insnap root=$rootfs marker=$marker status: $status"
+  if [ "$insnap" = yes ] && [ "$rootfs" = overlay ] && [ "$marker" = present ] && echo "$status" | grep -q "booted_snapshot=$n"; then
+    out "SNAPSHOT-BOOT_OK"
+  else
+    out "SNAPSHOT-BOOT_FAIL"
+  fi
+  next 7
+  sleep 2; systemctl reboot
+  ;;
+7)
+  insnap=$(grep -qw 'riven.snapshot=1' /proc/cmdline && echo yes || echo no)
+  canary=$([ -e /etc/riven-overlay-canary ] && echo present || echo gone)
+  marker=$([ -e /etc/riven-snapshot-marker ] && echo present || echo absent)
+  out "SNAPSHOT-BOOT back to normal: snapshot-cmdline=$insnap overlay-write=$canary (expected gone) marker=$marker (expected absent)"
+  if [ "$insnap" = no ] && [ "$canary" = gone ] && [ "$marker" = absent ]; then out "SNAPSHOT-PERSIST_OK"; else out "SNAPSHOT-PERSIST_FAIL"; fi
+  next 8
+  out "UPDATE_DONE"
+  sleep 2; systemctl poweroff
+  ;;
+*)
+  out "INSTALLED nothing to do at stage $stage"
+  ;;
+esac

@@ -1,0 +1,62 @@
+<!doctype html>
+<!-- RIVEN web apps: shown by riven-webapp instead of a browser error when the PC is offline.
+     offline.html#name=<app name>&url=<https address>; opens the app as soon as the site can be reached. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Needs internet</title>
+<style>
+  :root { --bg: #09090F; --panel: #171722; --line: #2A2A3A; --text: #E8E5F0; --muted: #A9A5B8; --accent: #713BDE; --accent-text: #A879FF; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.5 "Inter", "Noto Sans", sans-serif;
+         display: flex; align-items: center; justify-content: center; padding: 24px; }
+  main { max-width: 460px; width: 100%; background: var(--panel); border: 1px solid var(--line); padding: 32px; }
+  h1 { font: 500 26px/1.25 "Space Grotesk", "Inter", sans-serif; margin: 0 0 10px; }
+  p { margin: 0 0 22px; color: var(--muted); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { font: 600 14px "Inter", sans-serif; color: #fff; background: var(--accent); border: 0; padding: 10px 20px; cursor: pointer; }
+  button:hover { filter: brightness(1.12); }
+  .wait { font-size: 13px; color: var(--accent-text); }
+  svg { display: block; margin-bottom: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#A879FF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M2 8.5a15 15 0 0 1 20 0"/><path d="M5 12a10.5 10.5 0 0 1 14 0"/><path d="M8.5 15.5a5.5 5.5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/>
+  </svg>
+  <h1 id="title">This app needs internet</h1>
+  <p id="text">Connect to Wi-Fi or a network cable. The app opens by itself as soon as the PC is online.</p>
+  <div class="row">
+    <button id="retry" type="button">Try again</button>
+    <span class="wait" id="wait">Waiting for a connection…</span>
+  </div>
+</main>
+<script>
+  const args = new URLSearchParams(location.hash.slice(1));
+  const name = args.get("name") || "This app";
+  const url = args.get("url") || "";
+  const ok = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(url);
+  document.title = name + " needs internet";
+  document.getElementById("title").textContent = name + " needs internet";
+  document.getElementById("text").textContent = name + " runs on its maker's website. Connect to Wi-Fi or a network cable; "
+    + name + " opens by itself as soon as the PC is online.";
+  function open() { if (ok) location.replace(url); }
+  // Reachable = the site answers at all (an opaque reply is enough); then the real page is opened.
+  // (The page never navigates while offline: the window has no back button to leave a browser error page.)
+  async function check() {
+    if (!ok) return false;
+    try { await fetch(url, { mode: "no-cors", cache: "no-store" }); open(); return true; } catch (e) { return false; }
+  }
+  const wait = document.getElementById("wait");
+  document.getElementById("retry").addEventListener("click", async () => {
+    wait.textContent = "Checking…";
+    if (!(await check())) wait.textContent = "Still no connection. Waiting…";
+  });
+  window.addEventListener("online", check);
+  setInterval(check, 5000);
+</script>
+</body>
+</html>

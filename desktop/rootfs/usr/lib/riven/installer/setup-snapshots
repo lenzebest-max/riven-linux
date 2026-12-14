@@ -1,0 +1,34 @@
+#!/bin/sh
+# RIVEN installer step (inside the new system): snapshots for Btrfs installs
+# (D-021). Layout from mount.conf: @ / , @home /home, @snapshots /.snapshots,
+# @log /var/log, @cache /var/cache. Only @ is snapshotted.
+set -e
+if [ "$(stat -f -c %T /)" != "btrfs" ] || ! mountpoint -q /.snapshots; then
+  echo "riven-installer: root is not Btrfs with @snapshots; snapshots not configured"
+  exit 0
+fi
+mkdir -p /etc/snapper/configs
+# snapper's own template, with RIVEN's limits: pre/post pairs around every apt
+# transaction (snapper's 80snapper apt hook), numbered snapshots kept to 10 (5
+# marked important), no hourly timeline.
+sed -e 's/^ALLOW_GROUPS=.*/ALLOW_GROUPS="sudo"/' \
+    -e 's/^SYNC_ACL=.*/SYNC_ACL="yes"/' \
+    -e 's/^TIMELINE_CREATE=.*/TIMELINE_CREATE="no"/' \
+    -e 's/^NUMBER_LIMIT=.*/NUMBER_LIMIT="10"/' \
+    -e 's/^NUMBER_LIMIT_IMPORTANT=.*/NUMBER_LIMIT_IMPORTANT="5"/' \
+    /usr/share/snapper/config-templates/default > /etc/snapper/configs/root
+sed -i 's/^SUBVOLUME=.*/SUBVOLUME="\/"/; s/^FSTYPE=.*/FSTYPE="btrfs"/' /etc/snapper/configs/root
+if grep -q '^SNAPPER_CONFIGS=' /etc/default/snapper 2>/dev/null; then
+  sed -i 's/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS="root"/' /etc/default/snapper
+else
+  echo 'SNAPPER_CONFIGS="root"' >> /etc/default/snapper
+fi
+chmod 750 /.snapshots
+chgrp sudo /.snapshots
+systemctl enable snapper-cleanup.timer >/dev/null 2>&1 || true
+systemctl disable snapper-timeline.timer >/dev/null 2>&1 || true
+snapper --no-dbus -c root create --type single --cleanup-algorithm number \
+  --description "RIVEN installed" --userdata "important=yes"
+# Regenerate GRUB so the first snapshot is bootable from the menu.
+grub-mkconfig -o /boot/grub/grub.cfg
+echo "riven-installer: snapshots configured"

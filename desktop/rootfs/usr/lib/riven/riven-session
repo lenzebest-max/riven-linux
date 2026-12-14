@@ -1,0 +1,159 @@
+#!/bin/sh
+# RIVEN Wayland session: KWin is the compositor and window manager (D-016),
+# RIVEN Shell draws the desktop (D-017). Started by SDDM from riven.desktop.
+#
+# KWin runs under kwin_wayland_wrapper, which owns the Wayland socket and
+# restarts KWin if it crashes; clients (the shell included) reconnect.
+# The session itself (riven-session-start) is started exactly once, here, and
+# not through KWin's --exit-with-session: that option re-runs the program on
+# every KWin restart, which used to leave several shells running at once.
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=RIVEN:KDE
+export XDG_SESSION_DESKTOP=riven
+export DESKTOP_SESSION=riven
+export KDE_SESSION_VERSION=6
+export QT_QPA_PLATFORMTHEME=kde
+export QT_WAYLAND_RECONNECT=1
+export MOZ_ENABLE_WAYLAND=1
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+# The lock screen (kscreenlocker greeter, started by KWin) reads the clock style from
+# ~/.config/riven/shell.json with XMLHttpRequest, which Qt only allows for local files with this.
+export QML_XHR_ALLOW_FILE_READ=1
+# Apps from the Store (Flatpak) and their icons: Flatpak's export folders on the data path, as its
+# profile script would set for a login shell (which this session does not always go through).
+case ":${XDG_DATA_DIRS:-}:" in *flatpak/exports/share*) ;; *)
+  export XDG_DATA_DIRS="${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" ;;
+esac
+# RIVEN wrapper icons: the real apps' icon names (org.kde.dolphin, ...) show the RIVEN icon (File Explorer)
+# in KWin's Alt+Tab switcher, Overview and title bars too. Only icons live there (riven-session package).
+case ":$XDG_DATA_DIRS:" in *:/usr/share/riven/overlay:*) ;; *)
+  export XDG_DATA_DIRS="/usr/share/riven/overlay:$XDG_DATA_DIRS" ;;
+esac
+# Debian puts games in /usr/games (Classic games: kpat, kmines, ...; GNU Chess for Chess); /etc/profile adds it
+# for login shells, which this session does not always go through.
+case ":${PATH:-}:" in *:/usr/games:*) ;; *) export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/games" ;; esac
+export XCURSOR_THEME=Bibata-Modern-Ice
+export XCURSOR_SIZE=32
+# KWin starts the screen locker with this environment; its greeter takes the lock screen
+# from this Plasma shell package (riven-session package, D-031).
+export PLASMA_DEFAULT_SHELL=org.riven.desktop
+# Not exported until KWin runs: with WAYLAND_DISPLAY set, KWin would start
+# nested inside another compositor instead of driving the screen.
+unset WAYLAND_DISPLAY
+socket=wayland-0
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/riven"
+mkdir -p "$STATE"
+# Keep the previous session's logs for troubleshooting.
+for f in kwin shell; do [ -f "$STATE/$f.log" ] && mv -f "$STATE/$f.log" "$STATE/$f.previous.log"; done
+
+# --- Graphics: smooth frames on the card that drives the screens (decided per login) -------------
+# Exported before KWin starts so KWin, the shell and every app launched from it inherit it.
+# Deliberately NOT set, because the defaults are already the fast path (KWin 6.3.6 / Qt 6.8.2 sources):
+#  - explicit sync (linux-drm-syncobj): KWin enables it by itself on kernel >= 6.6.19 + driver support;
+#  - hardware cursor, atomic modesetting, buffer modifiers: on by default (KWIN_FORCE_SW_CURSOR,
+#    KWIN_DRM_NO_AMS, KWIN_DRM_USE_MODIFIERS would only switch fast paths off);
+#  - primary GPU: KWin renders on the GPU with the most connected screens, so a PC with an unused
+#    integrated GPU (e.g. Ryzen iGPU + GeForce) already renders on the GeForce; KWIN_DRM_DEVICES would
+#    pin card numbers that change between boots;
+#  - highest refresh rate: KWin's default mode is the native resolution at its highest refresh rate;
+#  - Qt Quick: OpenGL RHI + threaded render loop + automatic on-disk pipeline/shader cache are Qt's
+#    defaults on Wayland (QSG_RHI_BACKEND, QSG_RENDER_LOOP, QSG_RHI_PIPELINE_CACHE_* would override
+#    them; the shell's software-rendering check reads the OpenGL renderer); QML is compiled ahead of
+#    time by qt_add_qml_module, so QML_DISK_CACHE needs nothing;
+#  - __GL_* tuning (MaxFramesAllowed, YIELD, THREADED_OPTIMIZATIONS) is X11-era advice for KWin.
+gpu_nv=0; gpu_other=0
+for st in /sys/class/drm/card[0-9]*-*/status; do
+  [ "$(cat "$st" 2>/dev/null)" = connected ] || continue
+  card="${st#/sys/class/drm/}"; card="${card%%-*}"
+  case "$(readlink -f "/sys/class/drm/$card/device/driver" 2>/dev/null)" in
+    */nvidia) gpu_nv=1 ;;
+    *) gpu_other=1 ;;
+  esac
+done
+if [ "$gpu_nv" = 1 ] && [ "$gpu_other" = 0 ]; then
+  # Every screen on an NVIDIA card. KWin 6.3 keeps triple buffering off on NVIDIA only because of
+  # glitches when another GPU drives a screen (KDE bugs 494547/494407, commit 0133431c; KWin turned
+  # it back on for NVIDIA in 2026, commit fa4fd70b). Without cross-GPU copies it is safe: KWin may
+  # queue a second frame instead of dropping to half the refresh rate when one frame runs late.
+  export KWIN_DRM_DISABLE_TRIPLE_BUFFERING="${KWIN_DRM_DISABLE_TRIPLE_BUFFERING:-0}"
+  # Hardware video decoding through VA-API (nvidia-vaapi-driver + NVIDIA's libnvcuvid1, image stage
+  # 55): its README requires LIBVA_DRIVER_NAME=nvidia with libva >= 2.20. Only set when NVIDIA drives
+  # every screen, so AMD/Intel PCs and hybrid laptops keep libva's own driver choice.
+  [ -e /usr/lib/x86_64-linux-gnu/dri/nvidia_drv_video.so ] && export LIBVA_DRIVER_NAME="${LIBVA_DRIVER_NAME:-nvidia}"
+fi
+printf 'graphics: screens on nvidia=%s other=%s, KWIN_DRM_DISABLE_TRIPLE_BUFFERING=%s LIBVA_DRIVER_NAME=%s\n' \
+  "$gpu_nv" "$gpu_other" "${KWIN_DRM_DISABLE_TRIPLE_BUFFERING:-}" "${LIBVA_DRIVER_NAME:-}" >"$STATE/graphics.log"
+# Apps started by D-Bus/systemd activation get LIBVA_DRIVER_NAME too.
+[ -n "${LIBVA_DRIVER_NAME:-}" ] && dbus-update-activation-environment --systemd LIBVA_DRIVER_NAME 2>/dev/null
+
+# Windows-style window shortcuts (Win+Up maximise, Win+Tab overview, ...) and keys other apps must leave to the
+# shell (Spectacle: Print, Win+Shift+S, Win+R), once per account and section of kwin-windows.ini, before KWin
+# starts: KDE's shortcut service (inside KWin) reads only ~/.config/kglobalshortcutsrc, never /etc/xdg defaults.
+# Sections: [kwin] (marker shortcuts-windows-v1) or [services][<app>.desktop] (marker shortcuts-<app>.desktop-v1);
+# a "_riven_v=N" line right under a header uses marker ...-vN instead, so a changed section reaches old accounts.
+seed_shortcuts() { # $1 = shortcuts file, $2 = marker folder
+  mark=''; g1=''; g2=''
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      ''|'#'*|_k_*) continue ;;
+      '['*']')
+        [ -n "$mark" ] && touch "$2/$mark"
+        sec="${line#?}"; sec="${sec%?}"
+        g1="${sec%%"]["*}"; g2=''; [ "$g1" = "$sec" ] || g2="${sec#*"]["}"
+        if [ "$sec" = kwin ]; then mark=shortcuts-windows-v1; else mark="shortcuts-${g2:-$g1}-v1"; fi
+        [ -e "$2/$mark" ] && mark=''
+        continue ;;
+      _riven_v=*)   # right under a header: a changed section is written once more (marker ...-v<N>)
+        if [ "$sec" = kwin ]; then mark="shortcuts-windows-v${line#*=}"; else mark="shortcuts-${g2:-$g1}-v${line#*=}"; fi
+        [ -e "$2/$mark" ] && mark=''
+        continue ;;
+      *=*) [ -n "$mark" ] || continue ;;
+      *) continue ;;
+    esac
+    if [ -n "$g2" ]; then
+      kwriteconfig6 --file kglobalshortcutsrc --group "$g1" --group "$g2" --key "${line%%=*}" -- "$(printf '%b' "${line#*=}")"
+    else
+      kwriteconfig6 --file kglobalshortcutsrc --group "$g1" --key "${line%%=*}" -- "$(printf '%b' "${line#*=}")"
+    fi
+  done <"$1"
+  [ -n "$mark" ] && touch "$2/$mark"
+  return 0
+}
+SC=/usr/share/riven/shortcuts/kwin-windows.ini
+[ -f "$SC" ] && command -v kwriteconfig6 >/dev/null && seed_shortcuts "$SC" "$STATE"
+
+before_x="$(ls /tmp/.X11-unix 2>/dev/null)"
+kwin_wayland_wrapper --xwayland --drm --socket "$socket" >"$STATE/kwin.log" 2>&1 &
+kwin=$!
+export WAYLAND_DISPLAY="$socket"
+
+# Wait (up to 30 s) for the compositor's socket before starting clients.
+i=0
+while [ ! -S "${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY}" ] && [ $i -lt 300 ]; do
+  kill -0 "$kwin" 2>/dev/null || break
+  sleep 0.1; i=$((i + 1))
+done
+
+# X11 apps: the wrapper opens a new X display socket and an auth file for
+# Xwayland (started on demand). Publish both so X11 apps launched from the
+# shell or through systemd can connect.
+i=0
+while [ $i -lt 50 ]; do
+  for s in $(ls /tmp/.X11-unix 2>/dev/null); do
+    case " $before_x " in *" $s "*) ;; *) export DISPLAY=":${s#X}" ;; esac
+  done
+  [ -n "${DISPLAY:-}" ] && break
+  sleep 0.1; i=$((i + 1))
+done
+xauth_file="$(ls -t "${XDG_RUNTIME_DIR}"/xauth_* 2>/dev/null | head -n 1)"
+[ -n "$xauth_file" ] && export XAUTHORITY="$xauth_file"
+
+# Adaptive sync "Automatic" once per new screen (KWin's own default is "Never"); waits for KWin itself.
+[ -x /usr/lib/riven/riven-display-defaults ] && /usr/lib/riven/riven-display-defaults >>"$STATE/graphics.log" 2>&1 &
+
+/usr/lib/riven/riven-session-start
+
+# Signed out (or the shell gave up): end the compositor and the session.
+kill "$kwin" 2>/dev/null
+wait "$kwin" 2>/dev/null

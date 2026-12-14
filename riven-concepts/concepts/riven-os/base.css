@@ -1,0 +1,101 @@
+/* RIVEN OS Preview · base. Design tokens = desktop/riven-shell/ui/Theme.qml (the real shell).
+   Every module styles from these tokens; only this file defines them. See MODULES.md. */
+:root {
+  /* --- colour (Theme.qml) --- */
+  --ro-void: #09090F;          /* Theme.voidc */
+  --ro-surface: #171722;       /* Theme.surface */
+  --ro-raised: #1F1F2C;        /* Theme.raised */
+  --ro-raised2: #282838;       /* Theme.raised2 */
+  --ro-graphite: #2E2D40;      /* Theme.graphite */
+  --ro-line: rgba(255, 255, 255, .08);        /* Theme.line */
+  --ro-line-strong: rgba(255, 255, 255, .14); /* Theme.lineStrong */
+  --ro-muted: #8C89A0;         /* Theme.muted */
+  --ro-silver: #B4B1C4;        /* Theme.silver */
+  --ro-primary: #E8E5F0;       /* Theme.primary (text) */
+  --ro-ok: #4FD1A1; --ro-warn: #E6C26A; --ro-danger: #FF6470;
+  --ro-cipher: #A879FF;        /* Theme.cipher */
+  --ro-accent: var(--accent);  /* Theme.accent: user setting, default Royal Violet #713BDE (engine sets --accent) */
+  --ro-accent-rgb: var(--accent-rgb);
+  --ro-accent-text: #A879FF;   /* Theme.accentText: violet text, icons, focus lines */
+  --ro-accent-soft: rgba(var(--accent-rgb), .16);   /* Theme.accentSoft */
+  --ro-accent-glow: rgba(var(--accent-rgb), .35);   /* Theme.accentGlow */
+  --ro-accent-ink: var(--accent-ink);               /* Theme.accentInk: text on an accent fill */
+
+  /* --- glass (Theme.glass = transparency 0.9 with blur on) --- */
+  --ro-glass-alpha: .9;
+  --ro-glass: rgba(23, 23, 34, var(--ro-glass-alpha));          /* surface @ glass */
+  --ro-glass-raised: rgba(31, 31, 44, var(--ro-glass-alpha));   /* raised @ glass */
+  --ro-blur: 24px;
+
+  /* --- type --- */
+  --ro-font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --ro-font-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --ro-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* --- shape: square by default (Theme.rounded = false) --- */
+  --ro-radius-control: 0px;    /* Theme.radiusControl (8 when rounded) */
+  --ro-radius-card: 0px;       /* Theme.radiusCard (14 when rounded) */
+  --ro-radius-panel: 0px;      /* Theme.radiusPanel (20 when rounded) */
+  --ro-chamfer: 10px;          /* Theme.chamfer */
+  --ro-cut: 22px;              /* Glass.cutSize default = chamfer * 2.2; the dock island uses 12px */
+
+  /* --- motion (Theme.fast/base/riven/slow/cinematic, curve "riven-out") --- */
+  --ro-fast: 70ms; --ro-base: 120ms; --ro-riven: 170ms; --ro-slow: 240ms; --ro-cinematic: 700ms;
+  --ro-ease: cubic-bezier(.16, 1, .3, 1);
+
+  /* --- engine variables mapped onto the tokens (shared/core.css reads these) --- */
+  --bg: var(--ro-void); --surface: var(--ro-surface); --surface-2: var(--ro-raised); --surface-3: var(--ro-raised2); --input: #0E0E16;
+  --line: var(--ro-line); --line-2: var(--ro-line-strong);
+  --text: var(--ro-primary); --text-2: var(--ro-silver); --text-3: var(--ro-muted);
+  --ok: var(--ro-ok); --warn: var(--ro-warn); --danger: var(--ro-danger);
+  --font-ui: var(--ro-font-ui); --font-display: var(--ro-font-display); --font-mono: var(--ro-font-mono);
+  --r-win: 0px; --r-card: var(--ro-radius-card); --r-ctl: var(--ro-radius-control);
+  --glass: var(--ro-glass); --blur: var(--ro-blur);
+  --ease-out: var(--ro-ease); --dur: var(--ro-riven);
+}
+/* "Rounded corners" (Appearance / Store add-on): R.setPref('rounded', true) */
+:root[data-p-rounded="true"] { --ro-radius-control: 8px; --ro-radius-card: 14px; --ro-radius-panel: 20px; }
+/* transparency off = Theme.glass 0.97 */
+:root[data-p-transparency="false"] { --ro-glass-alpha: .97; --ro-blur: 0px; }
+:root[data-p-motion="reduced"] { --ro-fast: 0ms; --ro-base: 0ms; --ro-riven: 0ms; --ro-slow: 0ms; --ro-cinematic: 0ms; }
+
+body { background: var(--ro-void); }
+#ro-desktop { position: fixed; inset: 0; overflow: hidden; }
+#ro-desktop.ro-enter { animation: ro-enter var(--ro-cinematic) var(--ro-ease); }
+@keyframes ro-enter { from { opacity: 0; transform: scale(1.02); } }
+#ro-layer { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+#ro-layer > .rv-win:not(.rv-min):not(.rv-closing):not(.rv-ws-hidden) { pointer-events: auto; }
+
+/* ---------------- Glass surface (ui/Glass.qml) ----------------
+   class="ro-glass"            translucent surface, hairline border, light top edge
+   + ro-e0..ro-e3              elevation (shadow); 0 flat, 1 panel, 2 popover, 3 launcher
+   + ro-chamfer                RIVEN cut corner (top-right), size from --ro-cut, violet glint on the cut
+   + ro-glass-raised           raised tint instead of surface
+   Use RO.glass({ chamfer, elevation, cut, raised, glint }) to get the attributes. */
+.ro-glass { position: relative; background: linear-gradient(180deg, rgba(40, 40, 58, var(--ro-glass-alpha)) 0, var(--ro-glass) min(24px, 20%), rgba(20, 20, 30, var(--ro-glass-alpha)) 100%); border: 1px solid var(--ro-line); border-radius: var(--ro-radius-panel); backdrop-filter: blur(var(--ro-blur)) saturate(1.3); -webkit-backdrop-filter: blur(var(--ro-blur)) saturate(1.3); }
+.ro-glass.ro-glass-raised { background: linear-gradient(180deg, rgba(52, 52, 74, var(--ro-glass-alpha)) 0, var(--ro-glass-raised) min(24px, 20%), rgba(27, 27, 38, var(--ro-glass-alpha)) 100%); }
+.ro-glass::before { content: ''; position: absolute; top: 0; left: var(--ro-radius-panel); right: calc(max(var(--ro-radius-panel), var(--ro-cut-now, 0px)) + 4px); height: 1px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .16), transparent); pointer-events: none; }
+.ro-e0 { box-shadow: none; }
+.ro-e1 { box-shadow: 0 6px 18px -4px rgba(0, 0, 0, .55); }
+.ro-e2 { box-shadow: 0 14px 40px -8px rgba(0, 0, 0, .7); }
+.ro-e3 { box-shadow: 0 24px 70px -12px rgba(0, 0, 0, .8); }
+.ro-chamfer { --ro-cut-now: var(--ro-cut); border-top-right-radius: 0; clip-path: polygon(0 0, calc(100% - var(--ro-cut)) 0, 100% var(--ro-cut), 100% 100%, 0 100%); }
+/* glint: violet tick along the cut edge (clip-path hides the border there) */
+.ro-chamfer::after { content: ''; position: absolute; top: 0; right: 0; width: calc(var(--ro-cut) * 1.4142); height: 1.5px; background: rgba(var(--accent-rgb), .8); transform-origin: 0 0; transform: translateX(calc(var(--ro-cut) * -1)) rotate(45deg); pointer-events: none; }
+.ro-chamfer.ro-no-glint::after { background: var(--ro-line); height: 1px; }
+/* clip-path also clips box-shadow: put the shadow on a wrapper */
+.ro-shadow-wrap { filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .55)); }
+
+/* ---------------- shared bits ---------------- */
+.ro-icon { flex: none; display: block; }
+.ro-sep { width: 1px; height: 26px; background: var(--ro-line); }
+.ro-label { font: 600 11px var(--ro-font-ui); text-transform: uppercase; letter-spacing: .1em; color: var(--ro-muted); }
+.ro-flash { animation: ro-flash 300ms; } @keyframes ro-flash { 0% { filter: brightness(2); } }
+
+/* popovers share the open/close motion; each module positions and styles its own */
+.ro-pop { position: absolute; z-index: 6000; opacity: 0; transform: translateY(10px); transition: opacity var(--ro-riven) var(--ro-ease), transform var(--ro-slow) var(--ro-ease); }
+.ro-pop.on { opacity: 1; transform: none; }
+.ro-locked .ro-panel, .ro-locked #ro-layer { filter: blur(4px); }
+
+/* engine menus (R.ui.menu) and toasts get the square default here; panels.css restyles them */
+.rv-menu, .rv-toast { border-radius: var(--ro-radius-card); }

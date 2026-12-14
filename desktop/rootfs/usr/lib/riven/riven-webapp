@@ -1,0 +1,48 @@
+#!/bin/bash
+# RIVEN web apps: a website that has no Linux program, opened from the menu like an app.
+#   riven-webapp <id>        (settings: /usr/share/riven/webapps/<id>.conf: NAME, URL, APP_ID)
+# Each web app gets its own LibreWolf profile (~/.local/share/riven/webapps/<id>/profile) in a window without
+# tabs or toolbar, named after the app (Wayland app id = APP_ID = its .desktop name, so the dock, Alt+Tab and
+# search show the app's own name and icon). That profile keeps the site's cookies, so a sign-in survives a
+# restart (the normal LibreWolf profile deletes cookies when it closes). Nothing else is shared with it.
+# Without internet the window shows a short "needs internet" page that opens the app once the PC is online.
+set -u
+id="${1:-}"
+case "$id" in ''|*[!a-z0-9-]*) echo "usage: riven-webapp <id>" >&2; exit 2 ;; esac
+SHARE="${RIVEN_WEBAPPS_DIR:-/usr/share/riven/webapps}"   # (tests point it at the source tree)
+conf="$SHARE/$id.conf"
+[ -r "$conf" ] || { echo "riven-webapp: no web app '$id'" >&2; exit 2; }
+NAME=""; URL=""; APP_ID=""
+# shellcheck source=/dev/null
+. "$conf"
+case "$URL" in https://*) ;; *) echo "riven-webapp: $id: URL must be https" >&2; exit 2 ;; esac
+APP_ID="${APP_ID:-org.riven.$id}"
+
+browser="$(command -v librewolf || true)"
+[ -n "$browser" ] || browser=/usr/share/librewolf/librewolf
+[ -x "$browser" ] || { echo "riven-webapp: LibreWolf is not installed" >&2; exit 1; }
+
+prof="${XDG_DATA_HOME:-$HOME/.local/share}/riven/webapps/$id/profile"
+mkdir -p "$prof/chrome" || exit 1
+# RIVEN's app-window settings, renewed at every start (the profile's own prefs.js keeps everything else).
+{ cat "$SHARE/user.js"; printf 'user_pref("browser.startup.homepage", "%s");\n' "$URL"; } >"$prof/user.js"
+cp -f "$SHARE/userChrome.css" "$prof/chrome/userChrome.css"
+
+# Cheap offline check before opening (no browser error page): NetworkManager's own state, then one DNS
+# lookup of the site (the browser would make the same lookup a moment later).
+online() {
+  if command -v nmcli >/dev/null 2>&1; then
+    case "$(nmcli -t networking connectivity 2>/dev/null)" in none) return 1 ;; esac
+  fi
+  host="${URL#https://}"; host="${host%%/*}"
+  timeout 3 getent ahosts "$host" >/dev/null 2>&1
+}
+target="$URL"
+if ! online; then
+  enc() { local LC_ALL=C s="$1" o="" c i; for ((i = 0; i < ${#s}; i++)); do c="${s:i:1}"
+          case "$c" in [A-Za-z0-9.~_-]) o+="$c" ;; *) o+="$(printf '%%%02X' "'$c")" ;; esac; done; printf '%s' "$o"; }
+  target="file://$SHARE/offline.html#name=$(enc "$NAME")&url=$(enc "$URL")"
+fi
+
+# --name/--class: Wayland app id and X11 class. A second start reaches the running window (same profile and name).
+exec "$browser" --profile "$prof" --name "$APP_ID" --class "$APP_ID" --new-window "$target"

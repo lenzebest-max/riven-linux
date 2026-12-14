@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Privacy Center
+GenericName=Firewall, encrypted DNS and Tor
+Comment=Firewall and port rules, encrypted DNS with ad blocking for every app, Tor, app firewall
+Exec=riven-control --page privacy
+Icon=preferences-system-privacy
+Categories=System;Security;
+Keywords=privacy;firewall;dns;tor;onion;vpn;adblock;tracker;opensnitch;ports;

@@ -1,0 +1,17 @@
+# RIVEN look for GTK apps. On Wayland, GTK 3/4 read the theme, icons, fonts and dark mode from these GSettings
+# keys (not from /etc/gtk-*/settings.ini), so the defaults are set here; an account's own choices (dconf) win.
+# Breeze is Debian's breeze-gtk-theme; its dark variant plus ~/.config/gtk-3.0/gtk.css (riven-app-seed) give the
+# RIVEN palette and violet accent.
+[org.gnome.desktop.interface]
+gtk-theme='Breeze'
+color-scheme='prefer-dark'
+accent-color='purple'
+icon-theme='Papirus-Dark'
+cursor-theme='Bibata-Modern-Ice'
+cursor-size=32
+font-name='Inter 10'
+document-font-name='Inter 10'
+monospace-font-name='JetBrains Mono 10'
+
+[org.gnome.desktop.wm.preferences]
+button-layout='icon:minimize,maximize,close'

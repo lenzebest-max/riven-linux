@@ -1,0 +1,14 @@
+{
+    "KPlugin": {
+        "Id": "riven-shake",
+        "Name": "Shake to clear",
+        "Description": "Shake a window while dragging it and the other windows minimise; shake again to bring them back (RIVEN).",
+        "Authors": [{ "Name": "RIVEN Linux" }],
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0",
+        "EnabledByDefault": true
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js",
+    "KPackageStructure": "KWin/Script"
+}
