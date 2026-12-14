@@ -5,7 +5,10 @@
 Changes merged after Repair 8. They reach testers only with the next built and tested image.
 
 - **Problem reports on read-only sticks:** when the stick was written in DD mode, `riven-save-report` now keeps the report in `~/riven-reports` and says so, instead of discarding it (BUG-003).
-- Desktop polish and performance work by the design and performance leads is tracked in `docs/design/DESIGN_LEDGER.md` and `docs/maintenance/performance-notes.md`. It is listed here once built.
+- **Installer:** the title says "RIVEN Linux 1.0 Public Beta 1"; Support, Known issues and Release notes buttons point to the real pages; the slideshow walks you through RIVEN while files copy (Windows-key search, personalising and modes, the Store, updates and restore points, first start, how to send beta feedback) (design ledger D5, D7).
+- **System links:** `/etc/os-release` has real home, support, bug-report and privacy URLs (D6).
+- **Desktop details:** the dock's offline icon no longer looks like a close button; the unread badge sits beside the clock; calendar weekday letters show on C/POSIX locales; the Modes menu shows icons and the full Privacy description (D1–D4).
+- Performance work is tracked in `docs/maintenance/performance-notes.md` and listed here once built.
 
 ## 1.0.0-public-beta1+repair8 (2026-12-13): the published Public Beta 1 image
 
