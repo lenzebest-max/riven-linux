@@ -8,7 +8,7 @@ privacy-first, good for gaming and development, and easy to switch to from Windo
 
 ## Leviathan · RIVEN Linux 1.0 Public Beta 1
 
-[Website](https://lenzebest-max.github.io/riven-linux/) · [Download Repair 9 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso) · [Verify the ISO](RELEASE.md) · [**Beta tester handbook**](beta/HANDBOOK.md) · [Known issues](beta/KNOWN-ISSUES.md)
+[Website](https://lenzebest-max.github.io/riven-linux/) · [Download Repair 9 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso) · [Verify the ISO](RELEASE.md) · [Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9) · [**Beta tester handbook**](beta/HANDBOOK.md) · [Known issues](beta/KNOWN-ISSUES.md)
 
 This repository includes the current RIVEN source, desktop shell, installer, kernel configuration, package definitions, image build scripts, tests and website. Upstream dependencies are fetched during builds. Byte-for-byte reproducibility has not been verified.
 
