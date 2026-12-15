@@ -45,23 +45,12 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
 > [docs/TESTING-VIRTUALBOX.md](../docs/TESTING-VIRTUALBOX.md). Nothing on your PC changes. Real-PC
 > tests (Wi-Fi, graphics, sound, sleep) are the most valuable, though.
 
-**Download** (Public Beta 1 · Repair 9, about 3.81 GB in total) from the
-[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9):
+[Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9)
 
-1. Save **`riven-repair9.iso.001`**, **`riven-repair9.iso.002`** and **`SHA256SUMS.txt`** into one folder,
-   for example `Downloads`. Neither part starts a PC on its own.
-2. Join the two parts into the ISO. Either:
-   - use the **Join and verify** button on the [website](https://lenzebest-max.github.io/riven-linux/#beta)
-     (Chrome or Edge; it builds and checks the ISO on your PC), or
-   - open **Command Prompt** in that folder (type `cmd` in File Explorer's address bar) and run
-
-     ```bat
-     copy /b riven-repair9.iso.001+riven-repair9.iso.002 riven-1.0.0-public-beta1+repair9-x86_64.iso
-     certutil -hashfile riven-1.0.0-public-beta1+repair9-x86_64.iso SHA256
-     ```
-
+1. [Download the Repair 9 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso).
+2. In its folder, open Command Prompt and run `certutil -hashfile riven-1.0.0-public-beta1+repair9-x86_64.iso SHA256`.
 3. The ISO must be **3,809,591,296 bytes** and the code `certutil` prints must be
-   `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`. If it differs, download the parts again.
+   `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`. If it differs, download the ISO again.
    Full instructions for Linux and macOS: [RELEASE.md](../RELEASE.md).
 
 **Write the stick with Rufus** (<https://rufus.ie>, the portable version needs no install):

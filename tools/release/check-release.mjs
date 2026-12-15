@@ -23,7 +23,7 @@ const pass = (m) => console.log("ok   " + m);
 // Which facts must appear where. Only files that exist in the checked tree are required.
 const must = {
   "README.md": [rel.tag],
-  "RELEASE.md": [rel.iso.sha256, rel.iso.bytes.toLocaleString("en-US"), ...rel.iso.parts.map((p) => p.name)],
+  "RELEASE.md": [rel.iso.sha256, rel.iso.bytes.toLocaleString("en-US"), rel.iso.url],
   "website/index.html": [rel.iso.sha256, String(rel.iso.bytes)],
   "beta/KNOWN-ISSUES.md": [rel.tag, rel.build],
   "beta/BETA-TESTER-GUIDE.md": [rel.iso.sha256, rel.iso.bytes.toLocaleString("en-US"), rel.tag],
@@ -49,7 +49,7 @@ if (rel.stage !== "published") {
 if (discord) {
   const k = join(discord, "content/knowledge.json");
   const s = readFileSync(k, "utf8"); checked.push(["discord knowledge.json", s]);
-  const facts = [rel.iso.sha256, rel.tag, ...rel.iso.parts.map((p) => p.name)];
+  const facts = [rel.iso.sha256, rel.tag, rel.iso.url];
   const missing = facts.filter((x) => !s.includes(x));
   missing.length ? fail(`discord knowledge.json lacks: ${missing.join(", ")}`) : pass("discord knowledge.json matches release.json");
   const cfg = join(discord, "config/release.json");

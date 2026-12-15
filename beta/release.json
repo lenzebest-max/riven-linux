@@ -17,9 +17,16 @@
     "bytes": 3809591296,
     "sha256": "ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329",
     "parts": [
-      { "name": "riven-repair9.iso.001", "bytes": 1904795648 },
-      { "name": "riven-repair9.iso.002", "bytes": 1904795648 }
-    ]
+      {
+        "name": "riven-repair9.iso.001",
+        "bytes": 1904795648
+      },
+      {
+        "name": "riven-repair9.iso.002",
+        "bytes": 1904795648
+      }
+    ],
+    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso"
   },
   "base": "Debian 13 (trixie)",
   "kernel": "6.18.59-riven1",

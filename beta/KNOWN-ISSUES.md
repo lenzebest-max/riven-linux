@@ -23,7 +23,7 @@ please [report it on GitHub](https://github.com/lenzebest-max/riven-linux/issues
 | Issue | What to do |
 |---|---|
 | **Saving a report fails on a read-only stick.** A stick written with balenaEtcher or Rufus's "DD image" mode can't be written to, so **Save report to USB stick** says "The USB stick is read-only". | Write the stick with Rufus in **ISO Image mode** (guide, step 1), or follow the workaround in guide step 6. |
-| **The image comes in two parts.** GitHub can't host one 3.81 GB file. | Join them before writing the stick, and check the result ([RELEASE.md](../RELEASE.md)). Neither part boots on its own. |
+
 | **The Windows helper `Get ready for RIVEN (Windows).cmd` isn't in the ISO.** | Do its three checks by hand (guide, step 2). |
 | **Installed systems: RIVEN Move could fill the disk** (found on the first real install, fixed in Repair 6 and later): Move now checks space first, stops before the disk is full, can link big Windows folders instead of copying them, and RIVEN warns when space runs low. | Give RIVEN at least 40 GB (80 GB is comfortable), and prefer **link** over copy for big folders. |
 

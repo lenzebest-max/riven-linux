@@ -107,7 +107,7 @@ you confirm.
 
 **Why must Secure Boot be off?** RIVEN's start-up files aren't signed with a key Microsoft accepts yet.
 
-**Why two download parts?** GitHub limits single files to 2 GB. Join them and check the checksum (guide, step 1).
+[Download and verify the ISO](../RELEASE.md).
 
 **Is anything sent to you automatically?** No. Reports are saved locally (on the stick in the live session), and you
 decide what to share.
