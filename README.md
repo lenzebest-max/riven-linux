@@ -12,6 +12,10 @@ privacy-first, good for gaming and development, and easy to switch to from Windo
 
 This repository includes the current RIVEN source, desktop shell, installer, kernel configuration, package definitions, image build scripts, tests and website. Upstream dependencies are fetched during builds. Byte-for-byte reproducibility has not been verified.
 
+**Build update · 19 December 2026**
+
+Repair 12 has been built and its ISO checksum verified locally. Repair 9 remains the latest public download.
+
 **Test build.** The Repair 9 ISO matched its original SHA-256. Both BIOS and UEFI desktop tests passed in QEMU, including lock and report checks. Try it in a VM or a live session first. Follow [the live USB instructions](RELEASE.md) for this release. Older guides refer to earlier builds and a separate USB zip.
 
 ## Build

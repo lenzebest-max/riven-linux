@@ -42,7 +42,15 @@
   },
   "nextBuild": {
     "stage": "dev",
-    "note": "Later changes are listed under Unreleased in CHANGELOG.md."
+    "version": "1.0.0-public-beta1+repair12",
+    "build": "Repair 12",
+    "built": "2026-12-18",
+    "iso": {
+      "name": "riven-1.0.0-public-beta1+repair12-x86_64.iso",
+      "bytes": 3819173888,
+      "sha256": "6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8"
+    },
+    "note": "Repair 12 has been built and its ISO checksum verified locally. Repair 9 remains the latest public download."
   },
   "betaWeekend": "2026-12-19"
 }
