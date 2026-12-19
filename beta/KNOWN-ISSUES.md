@@ -1,24 +1,22 @@
 # RIVEN 1.0 Public Beta 1 (Leviathan): known issues
 
-Last updated: 2026-12-14, for **Public Beta 1 · Repair 9** (the image on the
-[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9)). This list is deliberately honest. If you hit something that isn't here,
+Build date: 2026-12-18, for **Public Beta 1 · Repair 12** (the image on the
+[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12)). This list is deliberately honest. If you hit something that isn't here,
 please [report it on GitHub](https://github.com/lenzebest-max/riven-linux/issues/new/choose) or in the
 [RIVEN Discord](https://discord.gg/FTH93XWmbb) (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), steps 6 and 10).
 
 ## How much has been tested
 
-- **Every build is tested in virtual machines.** Each build is started automatically in a virtual
-  PC and its features are checked from inside the running system.
+- The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12.
 - **Real-PC testing has only just started.** So far RIVEN has been run from a USB stick on one real
   PC (AMD Ryzen, NVIDIA RTX 5060 Ti, Realtek Wi-Fi, ultrawide monitor). Problems found there were
   fixed, but **those fixes have not yet been proven on real hardware**. Public Beta 1 is how we find out.
 - **One real install next to Windows so far** (the owner's PC, 2026-12-09, Public Beta 1). It installed
   and both systems start. The first days on it found the disk-space and Wi-Fi problems listed below,
   which were fixed for Repair 6 and later; those fixes are proven in a copy of that install running in a
-  virtual machine, **not yet on the PC itself**. No install of Repair 9 itself has been tested yet: that test is scheduled before the beta weekend.
-- **Repair 9 passed BIOS and UEFI desktop tests in QEMU**, including feature, lock and report checks.
+  virtual machine, **not yet on the PC itself**.
 
-## New in Repair 9 (read these first)
+## Repair 12 limitations
 
 | Issue | What to do |
 |---|---|

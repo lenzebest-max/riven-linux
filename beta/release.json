@@ -1,56 +1,50 @@
 {
   "$comment": "Single source of truth for PUBLIC release facts (website, README, RELEASE.md, GitHub release, Discord). Change it only when a build is actually published. Checked by tools/release/check-release.mjs. Stages: dev (not public) -> candidate (built + VM-tested, not public) -> published (on GitHub, announced).",
   "product": "RIVEN Linux",
-  "version": "1.0.0-public-beta1+repair9",
+  "version": "1.0.0-public-beta1+repair12",
   "codename": "Leviathan",
   "channel": "Public Beta 1",
-  "build": "Repair 9",
+  "build": "Repair 12",
   "stage": "published",
-  "published": "2026-12-14",
-  "built": "2026-12-14",
-  "tag": "v1.0.0-public-beta1-repair9",
+  "published": "2026-12-19",
+  "built": "2026-12-18",
+  "tag": "v1.0.0-public-beta1-repair12",
   "repo": "lenzebest-max/riven-linux",
   "website": "https://lenzebest-max.github.io/riven-linux/",
   "discordInvite": "https://discord.gg/FTH93XWmbb",
   "iso": {
-    "name": "riven-1.0.0-public-beta1+repair9-x86_64.iso",
-    "bytes": 3809591296,
-    "sha256": "ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329",
+    "name": "riven-1.0.0-public-beta1+repair12-x86_64.iso",
+    "bytes": 3819173888,
+    "sha256": "6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8",
     "parts": [
       {
-        "name": "riven-repair9.iso.001",
-        "bytes": 1904795648
+        "name": "riven-repair12.iso.001",
+        "bytes": 1909586944,
+        "sha256": "643b55f8b4ec42517779817ca60d923e6fa0e20a983f1fb95981c7bdf6c2ebc3"
       },
       {
-        "name": "riven-repair9.iso.002",
-        "bytes": 1904795648
+        "name": "riven-repair12.iso.002",
+        "bytes": 1909586944,
+        "sha256": "525de10476a85d73ce0fdcde6aa527171f909bb78733301551ec06dad02f4428"
       }
     ],
-    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso"
+    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso"
   },
   "base": "Debian 13 (trixie)",
   "kernel": "6.18.59-riven1",
-  "packages": 1983,
+  "packages": 1985,
   "vmTest": {
-    "date": "2026-12-14",
+    "date": null,
     "mode": "BIOS and UEFI",
-    "desktop": "ok",
-    "lock": "ok",
-    "report": "ok",
-    "features": "ok",
-    "failureNote": ""
+    "desktop": "unconfirmed",
+    "lock": "unconfirmed",
+    "report": "unconfirmed",
+    "features": "unconfirmed",
+    "failureNote": "No test record for this build was available."
   },
   "nextBuild": {
     "stage": "dev",
-    "version": "1.0.0-public-beta1+repair12",
-    "build": "Repair 12",
-    "built": "2026-12-18",
-    "iso": {
-      "name": "riven-1.0.0-public-beta1+repair12-x86_64.iso",
-      "bytes": 3819173888,
-      "sha256": "6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8"
-    },
-    "note": "Repair 12 has been built and its ISO checksum verified locally. Repair 9 remains the latest public download."
+    "note": "See CHANGELOG.md for later source changes."
   },
   "betaWeekend": "2026-12-19"
 }

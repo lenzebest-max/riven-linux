@@ -32,7 +32,7 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
    go to <https://aka.ms/myrecoverykey> on another device and sign in with the Microsoft account
    used on this PC. Windows may ask for this key once after you change Secure Boot.
 3. **Fast Startup must be off** if you want to install RIVEN or let it read your Windows files.
-   The helper on the stick does this for you (step 2).
+   Follow the manual checks in step 2.
 4. **A nearly full Windows drive can't be shared.** To install next to Windows you need at least
    40 GB free on drive C: (80 GB or more is comfortable), and more if Windows itself is very full.
    Step 7 explains.
@@ -45,12 +45,12 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
 > [docs/TESTING-VIRTUALBOX.md](../docs/TESTING-VIRTUALBOX.md). Nothing on your PC changes. Real-PC
 > tests (Wi-Fi, graphics, sound, sleep) are the most valuable, though.
 
-[Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9)
+[Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12)
 
-1. [Download the Repair 9 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair9-x86_64.iso).
-2. In its folder, open Command Prompt and run `certutil -hashfile riven-1.0.0-public-beta1+repair9-x86_64.iso SHA256`.
-3. The ISO must be **3,809,591,296 bytes** and the code `certutil` prints must be
-   `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`. If it differs, download the ISO again.
+1. [Download the Repair 12 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso).
+2. In its folder, open Command Prompt and run `certutil -hashfile riven-1.0.0-public-beta1+repair12-x86_64.iso SHA256`.
+3. The ISO must be **3,819,173,888 bytes** and the code `certutil` prints must be
+   `6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8`. If it differs, download the ISO again.
    Full instructions for Linux and macOS: [RELEASE.md](../RELEASE.md).
 
 **Write the stick with Rufus** (<https://rufus.ie>, the portable version needs no install):
@@ -80,8 +80,7 @@ the stick doesn't need any of this.
 4. **Moving browser passwords?** Chrome and Edge can export them: Settings → Passwords → Export. Keep that file private
    and delete it after RIVEN Move has imported it.
 
-Nothing is deleted and nothing is sent anywhere. *(A helper that does these checks for you,
-`Get ready for RIVEN (Windows).cmd`, comes back with a later build; it isn't inside the Repair 9 ISO.)*
+Nothing is deleted and nothing is sent anywhere. The Repair 12 ISO does not include the Windows helper.
 
 ## 3. Turn off Secure Boot (most PCs)
 

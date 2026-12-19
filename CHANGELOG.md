@@ -1,6 +1,12 @@
 # RIVEN Linux changelog (formerly ORBIT Linux)
 
-## Unreleased (in source, not in a published image yet)
+## 1.0.0-public-beta1+repair12 (built 2026-12-18)
+
+Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1. The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12.
+
+[Downloads and verification](RELEASE.md) · 3,819,173,888 bytes · SHA-256 `6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8`
+
+## Development notes after Repair 9
 
 These changes were made after the Repair 9 build started and are outside its source snapshot.
 
@@ -17,7 +23,7 @@ These changes were made after the Repair 9 build started and are outside its sou
 
 Repair 9 restores the packages missing from Repair 8 (BUG-001), including zip and the network utilities. Both BIOS and UEFI passed the desktop, feature, lock and report checks in QEMU. Installation and physical hardware remain untested on this build. The updater is now packaged as an executable.
 
-[Downloads and verification](RELEASE.md) · 3,809,591,296 bytes · SHA-256 `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`
+[Repair 9 release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair9) · 3,809,591,296 bytes · SHA-256 `ace75fea4f64b3c29076630c1a7b05c6ae4d7bc62110f5f55b3851f3011e9329`
 
 ## 1.0.0-public-beta1+repair8 (2026-12-13): the published Public Beta 1 image
 
