@@ -1,23 +1,314 @@
-<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RIVEN Linux · Leviathan</title><link rel="icon" href="riven-mark.svg">
-<style>
-@font-face{font-family:Inter;src:url(Inter-var.woff2)}*{box-sizing:border-box}html{scroll-behavior:smooth;background:#06060c;color:#fafaff;font:16px Inter,Arial,sans-serif}body,h1,h2,p{margin:0}a,button,label{color:inherit;cursor:pointer;text-decoration:none;font:inherit}button{border:0;background:none}a:hover,button:hover,label:hover{filter:brightness(1.22)}header,footer,nav,.row,.brand,.action{display:flex;align-items:center;gap:24px}header,footer{justify-content:space-between}header{position:absolute;inset:0 6% auto;height:88px;z-index:3;border-bottom:1px solid #ffffff19}.brand{font-weight:760;letter-spacing:.23em;gap:9px;font-size:20px}.brand img{width:42px;filter:brightness(1.7)}nav{gap:38px;color:#d2d0df;font-size:14px}nav a:hover{color:white}.action{border-radius:30px;padding:15px 24px;font-size:15px;font-weight:570;justify-content:center;gap:10px;background:#ffffff0c;border:1px solid #ffffff42;backdrop-filter:blur(10px)}header .action{padding:10px 20px;font-size:14px}.primary{background:#f8f7ff;color:#110e20;border-color:white}.hero{height:clamp(730px,96svh,1080px);position:relative;overflow:hidden;isolation:isolate;text-align:center;background:radial-gradient(ellipse at 50% 99%,#8659ef 0%,#29185a 42%,#0c0b20 65%,#06060d 88%)}canvas,.sky{position:absolute;inset:0;width:100%;height:100%;z-index:-2}.sky{background:radial-gradient(ellipse 54% 18% at 50% 80%,#e7dcff 1%,#885affab 42%,transparent 90%);z-index:-1}.planet{position:absolute;top:76%;width:160%;height:84%;left:-30%;border-radius:50%;background:radial-gradient(ellipse at 50% 65%,#06060c 56%,#0e0922 78%,#4e3790 93%,#efe4ff 100%);box-shadow:0 -2px 4px white,0 -6px 14px #ddbdff,0 -19px 70px #8950ff,inset 0 8px 32px #a98affab;z-index:-1}.planet:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent,#06060c 25%)}.intro{position:absolute;top:42%;left:0;width:100%;transform:translateY(-50%)}.tag{font-size:12px;font-weight:570;letter-spacing:.18em;text-transform:uppercase;color:#c6b5ff}.tag i{display:inline-block;background:#b39aff;width:7px;height:7px;border-radius:50%;box-shadow:0 0 14px #b791ff;margin-right:12px}h1{font-size:clamp(76px,13.8vw,208px);font-weight:600;letter-spacing:-.075em;line-height:1.1;padding-right:.06em;background:linear-gradient(#fff 32%,#d6cdff 78%,#a98efc);background-clip:text;color:transparent;margin:12px auto}.intro p{font-size:clamp(17px,1.55vw,23px);line-height:1.5;color:#e1dcf4;letter-spacing:-.035em}.row{justify-content:center;margin-top:32px;gap:12px;flex-wrap:wrap}.play{width:0;height:0;border:6px solid transparent;border-left:10px solid white;border-right:0}.meta{position:absolute;bottom:5%;width:100%;display:flex;justify-content:space-between;padding:0 6%;color:#a8a4c3;font:12px monospace;letter-spacing:.12em}.section,footer{max-width:1180px;width:88%;margin:auto;padding:86px 0;border-top:1px solid #ffffff20}h2{font-size:clamp(38px,5vw,76px);line-height:1.05;letter-spacing:-.065em;font-weight:530;margin:18px 0 26px}p{color:#bdbbce;line-height:1.65;max-width:680px}.intro p{margin:auto}video,#shot{display:block;width:100%;border:1px solid #ffffff24;border-radius:18px;background:black;aspect-ratio:16/9;object-fit:contain;margin-top:32px}#shot{box-shadow:0 0 100px #7349ee21}.tabs{display:flex;gap:20px;margin:28px 0 16px}.tabs button{padding:10px 0;color:#a69ebc;border-bottom:2px solid transparent}.tabs [aria-pressed=true]{border-color:#b899ff;color:white}.iso{display:grid;grid-template-columns:1fr 1fr;gap:6vw}.panel{min-width:0;padding:30px;background:#11101a;border-radius:20px;border:1px solid #ffffff19}.panel p{margin:15px 0;font-size:15px}code{display:block;overflow-wrap:anywhere;line-height:1.7;color:#cdc4ff;margin:14px 0}small,footer{color:#aaa6be}footer{padding:36px 0;font-size:14px}#verify{display:block;margin-top:14px;color:#d6c5ff}input{max-width:100%}[hidden]{display:none!important}a.under{text-decoration:underline;text-underline-offset:4px;color:#dbceff}details{margin:26px 0;color:#cdc4ff}summary{cursor:pointer}details p{margin-top:16px}
-@media(max-width:740px){nav{display:none}.brand{font-size:16px;gap:4px}header{height:72px}.hero{height:max(680px,92svh)}.intro{padding:0 5%;top:44%}.intro p{max-width:340px}.tag{font-size:11px}.row{gap:8px}.action,header .action{padding:13px 15px;font-size:13px}.planet{width:240%;left:-70%}.meta{font-size:10px}.iso{display:block}.section{padding:54px 0}.panel{margin-top:28px;padding:20px}.tabs{gap:15px;font-size:14px}footer{flex-wrap:wrap}h1{font-size:24vw;margin:22px 0}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style>
-<header><a href="#" class="brand"><img src="riven-mark.svg" alt="">RIVEN</a><nav><a href="https://github.com/lenzebest-max/riven-linux">Source</a><a href="#trailer">Trailer</a><a href="#desktop">Desktop</a><a href="#beta">Release notes</a></nav><a class="action" href="#beta">Get the beta</a></header>
-<main><section class="hero"><canvas aria-hidden="true"></canvas><div class="sky"></div><div class="planet"></div>
-<div class="intro"><div class="tag"><i></i>Leviathan &nbsp; / &nbsp; Public Beta 1 · Repair 12</div><h1>RIVEN</h1><p>A Linux desktop for work, play and everything in between.<br>Built on Debian 13. Yours to customize.</p>
-<div class="row"><a class="action primary" href="#beta">Get RIVEN Linux</a><button class="action" id="watch"><span class="play"></span>Watch trailer</button></div></div><div class="meta"><span>RIVEN LINUX</span><span>1.0.0 &nbsp; / &nbsp; X86_64</span></div></section>
-<section class="section" id="trailer"><div class="tag" id="duration">Official trailer &nbsp; / &nbsp; 02:30</div><h2>Introducing Leviathan.</h2><video controls playsinline preload="none" poster="Thumbnail.jpg" src="trailer.mp4"><track kind="captions" label="English" srclang="en" src="RIVEN_Linux_Beta_Trailer.en.vtt"></video><p style="margin-top:18px"><a class="under" href="https://github.com/lenzebest-max/riven-linux/releases/download/v1.0.0-public-beta1-repair8/RIVEN_Linux_Beta_Trailer_4K.mp4">Download original 4K trailer · 640 MB</a></p></section>
-<section class="section" id="desktop"><div class="tag">Inside RIVEN</div><h2>Make it yours.</h2><div class="tabs"><button aria-pressed="true">Desktop</button><button>Launcher</button><button>Gaming</button><button>Privacy</button></div><p id="caption">Snap windows into place with Win + Z or press Win to search from the desktop.</p><img id="shot" src="desktop.png" alt="RIVEN desktop" loading="lazy"></section>
-<section class="section iso" id="beta"><div><div class="tag">RIVEN Linux 1.0 &nbsp; / &nbsp; Leviathan</div><h2>Try the beta.</h2><p>Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1.</p><details open><summary>Before you boot</summary><p>Use a 64-bit UEFI PC with 8 GB of RAM recommended. Back up your files and use a spare USB drive. Writing the image erases that drive.</p><p>The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12. Try a live session first. Dual boot on physical hardware remains unconfirmed.</p></details></div>
-<div class="panel"><strong>Repair 12 &nbsp; · &nbsp; Full ISO</strong><p>3.82 GB &nbsp; / &nbsp; x86_64 &nbsp; / &nbsp; Test build</p><a id="download" class="action primary" href="https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso">Download Repair 12 · 3.82 GB</a><ol style="line-height:1.6;padding-left:1.3em"><li>Download once. Select <b>Verify your ISO</b> below and check for a match.</li><li>Back up your files. In <a class="under" href="https://rufus.ie/">Rufus</a>, select a spare 8 GB USB and the ISO. Writing erases the USB. Choose GPT, UEFI and ISO image mode.</li><li>Restart and choose the UEFI USB in the boot menu. Test Wi-Fi and sound in the live desktop.</li><li>To install, open the installer and check the target disk. Stop if unsure. <a class="under" href="https://github.com/lenzebest-max/riven-linux/blob/main/beta/BETA-TESTER-GUIDE.md">Full guide</a></li></ol><div><a class="under" href="https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12">Release notes and files</a></div><p>Check the 3,819,173,888-byte ISO against its <a class="under" href="riven-1.0.0-public-beta1+repair12-x86_64.iso.sha256" download>SHA-256 checksum</a>.</p><code id="digest">6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8</code><label for="file" class="action">Verify your ISO</label><input type="file" id="file" accept=".iso" hidden><output id="verify" aria-live="polite">Files stay on your device.</output></div></section></main>
-<footer><a href="https://github.com/lenzebest-max/riven-linux">Source on GitHub</a><span>RIVEN Linux · Leviathan</span><a href="#">Back to top</a></footer>
-<script src="sha256.js"></script><script>
-const $=s=>document.querySelector(s),v=$('video'),c=$('canvas'),ctx=c.getContext('2d');
-function stars(){let w=c.width=c.clientWidth*2,h=c.height=c.clientHeight*2;for(let i=0;i<w*h/2600;i++){let x=Math.random()*w,y=Math.random()*h,r=Math.random()**6*1.9+.35;ctx.fillStyle='rgba(227,219,255,'+(.18+Math.random()*.68)+')';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();if(r>2.2){ctx.fillRect(x-7,y-.4,14,.8);ctx.fillRect(x-.4,y-7,.8,14)}}}stars();window.onresize=stars;
-if(location.protocol==='file:'){v.src='../trailer-4k.mp4';$('#duration').textContent='Official trailer / 4K / 02:30';$('#download').hidden=false}
-$('#watch').onclick=()=>{$('#trailer').scrollIntoView();v.play().catch(()=>{})};
-const slides=[['desktop',$('#caption').textContent],['shell-launcher','Find an app, run a calculation or launch a search without leaving the keyboard.'],['cc-games','Browse Steam, Heroic and Lutris in one library and tune game mode.'],['cc-privacy','Review network permissions, encrypted DNS and firewall settings in Privacy Center.']];
-document.querySelectorAll('.tabs button').forEach((b,i,all)=>b.onclick=()=>{all.forEach(x=>x.setAttribute('aria-pressed',x===b));$('#shot').src=slides[i][0]+'.png';$('#shot').alt='RIVEN '+b.textContent;$('#caption').textContent=slides[i][1]});
-$('#file').onchange=async e=>{const f=e.target.files[0],out=$('#verify');if(!f)return;try{if(f.size!==3819173888){out.textContent='File size differs from the full Repair 12 ISO.';return}let hash=await hashwasm.createSHA256();hash.init();for(let i=0;i<f.size;i+=8388608){hash.update(new Uint8Array(await f.slice(i,i+8388608).arrayBuffer()));out.textContent='Checking '+Math.floor(i/f.size*100)+'%'}out.textContent=hash.digest()===$('#digest').textContent?'SHA-256 matches the Repair 12 image.':'Checksum mismatch. Do not use this image.'}catch{out.textContent='Could not read the file. Check it with the checksum above.'}finally{e.target.value=''}};
-</script></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>RIVEN Linux: a free desktop for the PC you already own</title>
+<meta name="description" content="RIVEN Linux is a free operating system built on Debian 13. Try it from a USB stick without changing your PC, then keep it next to Windows if you like it.">
+<meta name="theme-color" content="#09090F">
+<link rel="canonical" href="https://lenzebest-max.github.io/riven-linux/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RIVEN Linux">
+<meta property="og:title" content="RIVEN Linux: a free desktop for the PC you already own">
+<meta property="og:description" content="Built on Debian 13, with its own desktop, apps and kernel build. Try it from a USB stick without changing your PC.">
+<meta property="og:url" content="https://lenzebest-max.github.io/riven-linux/">
+<meta property="og:image" content="https://lenzebest-max.github.io/riven-linux/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Leviathan, a horned sea serpent coiled into an S, over dark water in violet light">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="riven-mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/SpaceGrotesk-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/Inter-var.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="#" aria-label="RIVEN Linux, top of page">
+    <img src="riven-mark.svg" width="34" height="34" alt="">
+    <svg viewBox="0 0 120 24" width="80" height="16" aria-hidden="true"><g fill="currentColor"><path d="M0 0H13L18 5V10.500L14.500 14L19 24H13.500L9.500 15H5V24H0ZM5 5V10H11.500L13 9V6.500L11.500 5Z" fill-rule="evenodd"/><path d="M28 0h5v24h-5zM42 0h5.600L53 17.500 58.400 0H64L56 24h-6zM73 0h18v5H78v4.500h10v5H78V19h13v5H73zM100 24V0h5.500L115 14.500V0h5v24h-5.500L105 9.500V24z"/></g></svg>
+  </a>
+  <nav aria-label="Main">
+    <a href="#windows">From Windows</a>
+    <a href="#gaming">Gaming</a>
+    <a href="#yours">Themes</a>
+    <a href="#try">Try it safely</a>
+    <a href="#faq">Questions</a>
+  </nav>
+  <a class="btn small" href="#download">Download</a>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="h1">
+  <div class="sea" aria-hidden="true"><canvas></canvas></div>
+  <div class="hero-text">
+    <h1 id="h1">A free desktop for the PC you already own.</h1>
+    <p class="lead">RIVEN Linux starts your computer, runs your apps and looks after your files, the way Windows does. No account, no ads, and nothing collected about you.</p>
+    <p class="actions"><a class="btn" href="#download">Download RIVEN</a><a class="btn ghost" href="#try">Try it without installing</a></p>
+    <p class="fine"><span data-r="label">Public Beta 1, Repair 12</span> for 64-bit PCs. <a href="#trailer">Watch the trailer</a></p>
+  </div>
+</section>
+
+<section class="what wrap" id="what" aria-labelledby="what-h">
+  <h2 id="what-h" class="huge">An operating system, like Windows or macOS. This one is yours.</h2>
+  <div class="what-body">
+    <p class="lead">An operating system is what appears when you press the power button. RIVEN is a new one, built on Debian&nbsp;13, a long-standing free Linux system. The desktop, the settings, the store and the look on top of it are RIVEN’s own.</p>
+    <dl class="reasons">
+      <div><dt>It costs nothing</dt><dd>No licence key, no trial and no subscription. The source is public.</dd></div>
+      <div><dt>It leaves you alone</dt><dd>No sign-up, no adverts in the menus, no telemetry.</dd></div>
+      <div><dt>It can share your PC</dt><dd>Keep Windows, install RIVEN beside it, and choose one each time you start.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<figure class="rift" id="desktop">
+  <div class="rift-frame">
+    <img src="img/desktop-jade.webp" width="1640" height="1000" loading="lazy" alt="The RIVEN desktop with the Jade Coast wallpaper: a green sea, pine branches and a slim bar along the top">
+    <img class="over" src="img/desktop-moonwake.webp" width="1640" height="1000" loading="lazy" alt="The same desktop with the Moonwake wallpaper: a violet mountain lake under a full moon">
+    <span class="seam" aria-hidden="true"></span>
+    <input type="range" min="0" max="100" value="50" aria-label="Slide between the Moonwake and Jade Coast wallpapers">
+  </div>
+  <figcaption class="wrap">The RIVEN desktop, twice. Drag across it to change the wallpaper from Moonwake to Jade Coast.</figcaption>
+</figure>
+
+<div class="story" id="story">
+  <div class="stage" aria-hidden="true"></div>
+
+  <section class="chapter" id="windows" aria-labelledby="c1">
+    <h2 id="c1">Bring your things from Windows</h2>
+    <p>RIVEN Move copies your documents, photos, music, bookmarks and fonts. It reads them from Windows on the same PC, from a USB drive, or from another computer in your home.</p>
+    <p>Double-click a Windows program and RIVEN runs it through Wine. Many work and some don’t. The Store helps here: it matches 289 Windows apps to a Linux version, and suggests another route for 220 more.</p>
+    <figure class="shot"><img src="img/move.webp" width="1600" height="1053" loading="lazy" alt="RIVEN Move: bring files over the network, from this disk or from a drive, with a list of what comes along"></figure>
+  </section>
+
+  <section class="chapter" id="search" aria-labelledby="c2">
+    <h2 id="c2">The keys you know still work</h2>
+    <p>Press the Windows key and type. Apps, settings and files come up in one search. Press it again for the full start menu.</p>
+    <table class="keys">
+      <caption class="vh">Keyboard shortcuts</caption>
+      <tr><th scope="row"><kbd>Win</kbd></th><td>Search, then the start menu</td></tr>
+      <tr><th scope="row"><kbd>Win</kbd> <kbd>V</kbd></th><td>The last 50 texts you copied</td></tr>
+      <tr><th scope="row"><kbd>Win</kbd> <kbd>Z</kbd></th><td>Snap windows side by side</td></tr>
+      <tr><th scope="row"><kbd>Win</kbd> <kbd>.</kbd></th><td>Emoji</td></tr>
+      <tr><th scope="row"><kbd>Win</kbd> <kbd>Shift</kbd> <kbd>S</kbd></th><td>Screenshot</td></tr>
+      <tr><th scope="row"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Esc</kbd></th><td>Task Manager</td></tr>
+    </table>
+    <figure class="shot fit"><img src="img/search.webp" width="740" height="450" loading="lazy" alt="RIVEN search with the letters s and t typed, listing Weather, System information, Storage and Backup"></figure>
+  </section>
+
+  <section class="chapter" id="gaming" aria-labelledby="c3">
+    <h2 id="c3">Your games in one library</h2>
+    <p>The Gaming Center installs Steam, Heroic (for Epic, GOG and Amazon) and Lutris, and shows their games together. Steam’s Proton runs many Windows games on Linux, and one switch puts the PC in game mode.</p>
+    <p>NVIDIA’s open driver is included for GTX&nbsp;16, RTX&nbsp;20 and newer cards. Solitaire, Minesweeper, Chess and seven other classics are already installed.</p>
+    <p class="straight">Some online games block Linux with their anti-cheat. The Store names 17 of them, so you know before you switch. You can look up any other game on <a href="https://www.protondb.com">ProtonDB</a>.</p>
+    <figure class="shot"><img src="img/games.webp" width="1600" height="1053" loading="lazy" alt="The Gaming Center with Game mode, your library, and Steam, Heroic, Lutris, Prism and RetroArch ready to install"></figure>
+  </section>
+
+  <section class="chapter" id="privacy" aria-labelledby="c4">
+    <h2 id="c4">Private, and plain about it</h2>
+    <p>Privacy Center gives your setup a score and shows what you can still switch on: the firewall, encrypted DNS, or a locked folder for private files. The few connections RIVEN makes by itself are listed in its <a href="https://github.com/lenzebest-max/riven-linux/blob/main/PRIVACY_CHARTER.md">privacy charter</a>.</p>
+    <ul>
+      <li>Firefox comes with the ad blocker uBlock Origin always on.</li>
+      <li>Security Center scans for viruses and hidden crypto-miners on your PC, without uploading anything.</li>
+      <li>NetScope shows which app is talking to which server.</li>
+      <li>On RIVEN’s standard disk setup, updates take a snapshot first, so you can go back.</li>
+    </ul>
+    <figure class="shot"><img src="img/privacy.webp" width="1600" height="1053" loading="lazy" alt="Privacy Center with a score of 40 out of 100 and settings for the firewall, encrypted DNS and an encrypted vault"></figure>
+  </section>
+
+  <section class="chapter" id="apps" aria-labelledby="c5">
+    <h2 id="c5">One store for all your apps</h2>
+    <p>Search once, press Get, and it is in your start menu. The Store looks through Debian and Flathub together, says where each app comes from, and tells you when an app sends data to its maker.</p>
+    <p>If you write code, it is all Debian underneath: <code>apt</code>, a code editor, a terminal with 541 colour themes, and RIVEN’s own build of the Linux kernel. If you want to learn security, Cyber Lab has 11 guided missions that stay on your own computer.</p>
+    <figure class="shot"><img src="img/store.webp" width="1530" height="1480" loading="lazy" alt="The RIVEN Store with Discord featured above a row of free apps including Firefox and Google Chrome"></figure>
+  </section>
+</div>
+
+<section class="yours" id="yours" aria-labelledby="yours-h">
+  <div class="wrap yours-grid">
+    <div>
+      <h2 id="yours-h" class="huge">Make it look like yours</h2>
+      <p class="lead">Pick an accent colour and a wallpaper and you’re done. If you want more, Desktop Studio changes the bar, the dock and the windows too.</p>
+      <p>Everything it does is saved in one small text file called <code>rice.css</code> (“ricing” is what Linux people call decorating a desktop). You can edit it by hand, back it up or give it to a friend.</p>
+      <fieldset class="rices">
+        <legend>These five looks come with RIVEN. Try one on this section.</legend>
+        <div>
+          <button type="button" data-rice="sakura" aria-pressed="true">Sakura Night</button>
+          <button type="button" data-rice="moss" aria-pressed="false">Moss</button>
+          <button type="button" data-rice="ember" aria-pressed="false">Ember</button>
+          <button type="button" data-rice="synthwave" aria-pressed="false">Synthwave</button>
+          <button type="button" data-rice="paper" aria-pressed="false">Paper</button>
+        </div>
+      </fieldset>
+    </div>
+    <pre class="code" tabindex="0" aria-label="Part of the chosen look’s rice.css file"><code id="rice-code">:root {
+  --accent: #F07AB0;
+  --bg: #140E14;
+  --surface: #1F161F;
+  --text: #F4E7EF;
+  --radius: 20;
+}
+
+dock {
+  style: glass;
+  size: 48;
+  corners: 24;
+}</code></pre>
+  </div>
+  <div class="walls">
+    <figure><img src="img/wall-tahoe-blue-hour.webp" width="1200" height="750" loading="lazy" alt="Smooth boulders in a still lake at dawn"><figcaption>Blue Hour, the default. Photo: John D., <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a></figcaption></figure>
+    <figure><img src="img/wall-faroe-coast.webp" width="1200" height="750" loading="lazy" alt="Sea cliffs and a lonely house on the Faroe Islands"><figcaption>Faroe Coast. Photo: Sanshiro Kubota, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a></figcaption></figure>
+    <figure><img src="img/wall-glacier-lagoon.webp" width="1200" height="750" loading="lazy" alt="Ice floating below a glacier in Iceland"><figcaption>Glacier Lagoon. Photo: Jakub Hałun, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></figcaption></figure>
+  </div>
+</section>
+
+<section class="try" id="try" aria-labelledby="try-h">
+  <div class="wrap">
+    <div class="try-head">
+      <h2 id="try-h" class="huge">Try it from a USB stick first</h2>
+      <p class="lead">RIVEN can run straight from a USB stick. Windows and your files stay exactly as they are. Take the stick out, start the PC again, and Windows is back.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <h3>Find a USB stick you can empty</h3>
+        <p>It should be 8 to 32&nbsp;GB. Copy anything you still need off it. Back up the important files on your PC too, as you should before any change like this.</p>
+        <p class="effect">Changes on your PC: none</p>
+      </li>
+      <li>
+        <h3>Download RIVEN and check the file</h3>
+        <p>Use the <a href="#download">download below</a>, then the checker next to it. It tells you if the file arrived complete.</p>
+        <p class="effect">Changes on your PC: one new file</p>
+      </li>
+      <li>
+        <h3>Write it to the stick</h3>
+        <p>Open the free Windows tool <a href="https://rufus.ie/">Rufus</a>. Choose your stick and the RIVEN file, then GPT and UEFI. Press Start and choose “ISO Image mode”.</p>
+        <p class="effect warn">This erases the USB stick. Check that the right one is selected.</p>
+      </li>
+      <li>
+        <h3>Turn off Secure Boot</h3>
+        <p>In Windows, open Settings, System, Recovery, then “Restart now” next to Advanced startup. Choose Troubleshoot, Advanced options, UEFI Firmware Settings, and set Secure Boot to off. First save your <a href="https://aka.ms/myrecoverykey">BitLocker recovery key</a>, because Windows may ask for it once.</p>
+        <p class="effect">Changes on your PC: one setting, which you can switch back</p>
+      </li>
+      <li>
+        <h3>Start the PC from the stick</h3>
+        <p>Go to Advanced startup again, choose “Use a device”, and pick the stick. If the installer opens by itself, just close it.</p>
+        <p class="effect">Changes on your PC: none</p>
+      </li>
+      <li>
+        <h3>Look around</h3>
+        <p>Check the Wi-Fi, the sound and the screen. Open a few apps. Whatever you do here is forgotten when you shut down.</p>
+        <p class="effect">Changes on your PC: none, unless you start the installer</p>
+      </li>
+    </ol>
+    <p class="guide">The <a href="https://github.com/lenzebest-max/riven-linux/blob/main/beta/BETA-TESTER-GUIDE.md">full guide</a> has the start-up keys for each PC brand and help if the screen stays black.</p>
+
+    <div class="keep">
+      <figure><img src="img/boot-menu.webp" width="1000" height="860" loading="lazy" alt="The start menu with RIVEN and Windows as choices"><figcaption>Design preview of the start menu when both are installed.</figcaption></figure>
+      <div>
+        <h2>Like it? Install it next to Windows</h2>
+        <p>Open “Install RIVEN” on the desktop and choose “Next to Windows”. After that, the PC asks which one you want each time it starts.</p>
+        <ul>
+          <li><strong>Back up first.</strong> This step changes your disk, and any installation can go wrong. Do it only after the USB test went well.</li>
+          <li><strong>Make room.</strong> Give RIVEN at least 40&nbsp;GB. 80&nbsp;GB is comfortable.</li>
+          <li><strong>Turn off Fast Startup and device encryption in Windows.</strong> The installer can’t make room while they are on.</li>
+          <li><strong>Avoid “Use the whole disk”</strong> unless you want Windows and all its files gone.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="trailer wrap" id="trailer" aria-labelledby="trailer-h">
+  <h2 id="trailer-h">Watch the trailer</h2>
+  <video controls playsinline preload="none" poster="Thumbnail.jpg" width="1920" height="1080"><source src="trailer.mp4" type="video/mp4"><track kind="captions" label="English" srclang="en" src="RIVEN_Linux_Beta_Trailer.en.vtt"></video>
+</section>
+
+<section class="get" id="download" aria-labelledby="get-h">
+  <span id="beta"></span>
+  <div class="wrap get-grid">
+    <div class="get-main">
+      <h2 id="get-h" class="huge">Download RIVEN</h2>
+      <p class="lead"><span data-r="label">Public Beta 1, Repair 12</span>, published <span data-r="published">19 December 2026</span>. It is a test version and it is free.</p>
+      <p class="actions"><a class="btn big" id="dl" data-r-href="iso.url" href="https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso">Download the ISO, <span data-r="size">3.82 GB</span></a></p>
+      <p class="note" data-r="pageNote">This page shows the next version, 1.0 Release Candidate 1, which is still being built. Repair 12 has an earlier look, and its browser is LibreWolf instead of Firefox.</p>
+      <h3>What has been tested</h3>
+      <p data-r="tested">The file passed its checksum test. Starting it in a virtual machine, installing it and running it on real PCs are not confirmed for this build, so try it from a USB stick before you decide anything.</p>
+      <p><a data-r-href="notesUrl" href="https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12">Release notes and files on GitHub</a></p>
+    </div>
+    <div class="check">
+      <h3>Check your download</h3>
+      <p>Choose the ISO file you downloaded. Your browser compares it with the published fingerprint. The file stays on your device.</p>
+      <p class="js-only"><input type="file" id="file" data-iso-bytes="3819173888" accept=".iso" class="vh"><label for="file" class="btn ghost">Choose the ISO file</label></p>
+      <div class="bar" hidden><i></i></div>
+      <output id="verify" for="file" aria-live="polite"></output>
+      <dl class="facts">
+        <div><dt>File</dt><dd data-r="iso.name">riven-1.0.0-public-beta1+repair12-x86_64.iso</dd></div>
+        <div><dt>Exact size</dt><dd><span data-r="bytesText">3,819,173,888</span> bytes</dd></div>
+        <div><dt>Contents</dt><dd data-r="contents">Debian 13, kernel 6.18.59-riven1, 1,985 packages</dd></div>
+        <div><dt>SHA-256</dt><dd><code id="digest" data-r="iso.sha256">6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8</code></dd></div>
+      </dl>
+      <p><a data-r-href="sha256File" href="riven-1.0.0-public-beta1+repair12-x86_64.iso.sha256" download>Download the checksum file</a></p>
+      <noscript><p>The checker needs JavaScript. In a Windows Command Prompt you can run <code>certutil -hashfile</code>, then the file name, then <code>SHA256</code>, and compare the result with the code above.</p></noscript>
+    </div>
+  </div>
+
+  <div class="wrap get-grid lower">
+    <div id="requirements">
+      <h2>What your PC needs</h2>
+      <dl class="facts">
+        <div><dt>PC</dt><dd>A 64-bit Intel or AMD PC that starts in UEFI mode, as most from the last ten years do. Macs aren’t supported.</dd></div>
+        <div><dt>Memory</dt><dd>8 GB recommended. The USB version keeps everything in memory.</dd></div>
+        <div><dt>USB stick</dt><dd>8 to 32 GB. It will be erased.</dd></div>
+        <div><dt>Disk space</dt><dd>None to try it. At least 40 GB to install it.</dd></div>
+        <div><dt>Graphics</dt><dd>Intel and AMD drivers are part of the system. For NVIDIA, GTX 16, RTX 20 or newer.</dd></div>
+        <div><dt>Secure Boot</dt><dd>Off, for now.</dd></div>
+      </dl>
+    </div>
+    <div id="issues">
+      <h2>Known issues</h2>
+      <ul class="issues" data-r-list="knownIssues">
+        <li><strong>Secure Boot has to be off.</strong> RIVEN's start-up files are not signed with a key Microsoft accepts yet.</li>
+        <li><strong>Little real-PC testing so far.</strong> RIVEN has been run on one real PC, and installed next to Windows once. Fixes made since then still need proof on more hardware.</li>
+        <li><strong>Some Realtek Wi-Fi cards may not connect.</strong> Keep a network cable or phone USB tethering ready.</li>
+        <li><strong>Older NVIDIA cards get a basic picture.</strong> The included driver supports GTX 16, RTX 20 and newer, and still needs confirming on real NVIDIA PCs. If the screen stays black, choose safe graphics in the start menu.</li>
+        <li><strong>RIVEN's own updates are not online yet.</strong> Debian's security updates arrive normally. A new RIVEN version is a fresh download for now.</li>
+        <li><strong>No uninstall guide yet.</strong> Ask on Discord before you delete any partitions.</li>
+      </ul>
+      <p><a href="https://github.com/lenzebest-max/riven-linux/blob/main/beta/KNOWN-ISSUES.md">The full list of known issues</a></p>
+    </div>
+  </div>
+</section>
+
+<section class="faq wrap" id="faq" aria-labelledby="faq-h">
+  <h2 id="faq-h" class="huge">Questions people ask</h2>
+  <div>
+    <details><summary>Will I lose my files?</summary><p>Not by trying it. Running RIVEN from a USB stick leaves the PC’s disk alone. Installing does change the disk, so make a backup first and choose “Next to Windows” to keep Windows and its files.</p></details>
+    <details><summary>Do I have to know Linux or use a terminal?</summary><p>Everyday things such as files, Wi-Fi, apps, updates and settings all have normal windows and buttons. The terminal is there if you like it.</p></details>
+    <details><summary>Do my Windows programs run?</summary><p>Many do, through Wine, and some don’t. Lots of well-known apps, including Discord, Spotify, Steam and VS Code, have a Linux version in the Store. If there is one program you can’t do without, look it up before you switch.</p></details>
+    <details><summary>Can I go back to Windows?</summary><p>If you only used the stick, shut down, take it out and start the PC. If you installed RIVEN next to Windows, choose Windows in the start menu. Removing RIVEN from the disk takes a few careful steps. There is no written guide yet, so ask on Discord first.</p></details>
+    <details><summary>Is it ready for my main computer?</summary><p>Not yet. This is a test version with little time on real PCs. Try it from a stick, or on a computer that holds nothing you’d miss.</p></details>
+    <details><summary>Will my printer work?</summary><p>Drivers for many printers and scanners are included, but they have not been tried with real devices yet. If yours works, or doesn’t, please tell us.</p></details>
+    <details><summary>Why is it free?</summary><p>RIVEN is built from open-source software such as Debian, KDE and the Linux kernel, and its own source is public too. There is no paid version.</p></details>
+  </div>
+</section>
+
+<section class="join" aria-labelledby="join-h">
+  <div class="wrap">
+    <h2 id="join-h" class="huge">Something broke? Something great? Tell us.</h2>
+    <p class="actions"><a class="btn" href="https://discord.gg/FTH93XWmbb">Join the Discord</a><a class="btn ghost" href="https://github.com/lenzebest-max/riven-linux">See the source on GitHub</a><a class="btn ghost" href="https://github.com/lenzebest-max/riven-linux/issues/new/choose">Report a problem</a></p>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>RIVEN Linux 1.0, codename Leviathan.</p>
+  <p>RIVEN is an independent project based on Debian. It is not made or endorsed by Debian, Microsoft, Valve, NVIDIA or Mozilla, and their names belong to them. This site has no cookies and no trackers.</p>
+</footer>
+
+<script src="site.js" defer></script>
+</body>
+</html>

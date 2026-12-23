@@ -11,3 +11,6 @@
 
 *.mp4 binary
 *.woff2 binary
+*.webp binary
+*.jpg binary
+*.bin binary

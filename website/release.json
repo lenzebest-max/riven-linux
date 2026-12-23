@@ -1,0 +1,25 @@
+{
+  "label": "Public Beta 1, Repair 12",
+  "version": "1.0.0-public-beta1+repair12",
+  "tag": "v1.0.0-public-beta1-repair12",
+  "published": "19 December 2026",
+  "iso": {
+    "name": "riven-1.0.0-public-beta1+repair12-x86_64.iso",
+    "bytes": 3819173888,
+    "sha256": "6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8",
+    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso"
+  },
+  "sha256File": "riven-1.0.0-public-beta1+repair12-x86_64.iso.sha256",
+  "notesUrl": "https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12",
+  "contents": "Debian 13, kernel 6.18.59-riven1, 1,985 packages",
+  "tested": "The file passed its checksum test. Starting it in a virtual machine, installing it and running it on real PCs are not confirmed for this build, so try it from a USB stick before you decide anything.",
+  "pageNote": "This page shows the next version, 1.0 Release Candidate 1, which is still being built. Repair 12 has an earlier look, and its browser is LibreWolf instead of Firefox.",
+  "knownIssues": [
+    { "title": "Secure Boot has to be off.", "text": "RIVEN's start-up files are not signed with a key Microsoft accepts yet." },
+    { "title": "Little real-PC testing so far.", "text": "RIVEN has been run on one real PC, and installed next to Windows once. Fixes made since then still need proof on more hardware." },
+    { "title": "Some Realtek Wi-Fi cards may not connect.", "text": "Keep a network cable or phone USB tethering ready." },
+    { "title": "Older NVIDIA cards get a basic picture.", "text": "The included driver supports GTX 16, RTX 20 and newer, and still needs confirming on real NVIDIA PCs. If the screen stays black, choose safe graphics in the start menu." },
+    { "title": "RIVEN's own updates are not online yet.", "text": "Debian's security updates arrive normally. A new RIVEN version is a fresh download for now." },
+    { "title": "No uninstall guide yet.", "text": "Ask on Discord before you delete any partitions." }
+  ]
+}
