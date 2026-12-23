@@ -1,50 +1,45 @@
 {
   "$comment": "Single source of truth for PUBLIC release facts (website, README, RELEASE.md, GitHub release, Discord). Change it only when a build is actually published. Checked by tools/release/check-release.mjs. Stages: dev (not public) -> candidate (built + VM-tested, not public) -> published (on GitHub, announced).",
   "product": "RIVEN Linux",
-  "version": "1.0.0-public-beta1+repair12",
+  "version": "1.0.0-rc1",
   "codename": "Leviathan",
-  "channel": "Public Beta 1",
-  "build": "Repair 12",
+  "channel": "1.0 Release Candidate 1",
+  "build": "Release Candidate 1",
   "stage": "published",
-  "published": "2026-12-19",
-  "built": "2026-12-18",
-  "tag": "v1.0.0-public-beta1-repair12",
+  "published": "2026-12-23",
+  "built": "2026-12-23",
+  "tag": "v1.0.0-rc1",
   "repo": "lenzebest-max/riven-linux",
   "website": "https://lenzebest-max.github.io/riven-linux/",
   "discordInvite": "https://discord.gg/FTH93XWmbb",
   "iso": {
-    "name": "riven-1.0.0-public-beta1+repair12-x86_64.iso",
-    "bytes": 3819173888,
-    "sha256": "6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8",
+    "name": "riven-1.0.0-rc1-x86_64.iso",
+    "bytes": 3807645696,
+    "sha256": "28f6f6b97824c653bafc5e0d0221e7ff4742ce2bbbc431f7f5a6516491abc2d2",
     "parts": [
       {
-        "name": "riven-repair12.iso.001",
-        "bytes": 1909586944,
-        "sha256": "643b55f8b4ec42517779817ca60d923e6fa0e20a983f1fb95981c7bdf6c2ebc3"
+        "name": "riven-1.0.0-rc1.iso.001",
+        "bytes": 1903822848
       },
       {
-        "name": "riven-repair12.iso.002",
-        "bytes": 1909586944,
-        "sha256": "525de10476a85d73ce0fdcde6aa527171f909bb78733301551ec06dad02f4428"
+        "name": "riven-1.0.0-rc1.iso.002",
+        "bytes": 1903822848
       }
     ],
-    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso"
+    "url": "https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-rc1-x86_64.iso"
   },
   "base": "Debian 13 (trixie)",
   "kernel": "6.18.59-riven1",
-  "packages": 1985,
+  "packages": 1972,
   "vmTest": {
-    "date": null,
+    "date": "2026-12-23",
     "mode": "BIOS and UEFI",
-    "desktop": "unconfirmed",
-    "lock": "unconfirmed",
-    "report": "unconfirmed",
-    "features": "unconfirmed",
-    "failureNote": "No test record for this build was available."
-  },
-  "nextBuild": {
-    "stage": "dev",
-    "note": "See CHANGELOG.md for later source changes."
+    "desktop": "ok",
+    "lock": "ok",
+    "report": "ok",
+    "features": "ok",
+    "install": "ok (UEFI, empty disk)",
+    "failureNote": ""
   },
   "betaWeekend": "2026-12-19"
 }

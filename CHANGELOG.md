@@ -1,5 +1,24 @@
 # RIVEN Linux changelog (formerly ORBIT Linux)
 
+## 1.0.0-rc1 (2026-12-23): 1.0 Release Candidate 1
+
+Tested in virtual machines with UEFI and BIOS: this build starts, its desktop, lock screen and problem reports work, and a full installation on an empty disk passed, including going back to a snapshot. It has not been tried on a real PC yet, and installing it next to Windows was not tested for this build.
+
+[Downloads and verification](RELEASE.md) · 3,807,645,696 bytes · SHA-256 `28f6f6b97824c653bafc5e0d0221e7ff4742ce2bbbc431f7f5a6516491abc2d2`
+
+- **Installer:** its own icon and a single dock button while it runs, the full version name in the side bar, and link buttons without stray icons.
+- **Dock:** a running app that belongs to a pinned button uses that button, so nothing appears twice.
+- **Start menu:** the highlight fits the chosen entry and no longer runs into the one below.
+- **Live USB:** the screen no longer locks by itself while you try RIVEN, and the automatic start-up report stays silent.
+- **Welcome is easier:** changing your mind about privacy no longer asks for a password without need, a cancelled choice goes back, and without internet the apps step offers "Join Wi-Fi".
+- **Quick Settings and widgets:** the tiles fill every row, "This PC" shows memory, storage and more at a glance, and desktop widgets line up under the top bar.
+- **Bluetooth pairing in Control Center:** find and pair headphones, mice and other devices without a terminal.
+- **Plainer Control Center:** clear words instead of technical names, friendly messages when something is empty, loading or fails, and a working scroll bar on every settings page.
+- **Light mode:** readable colours in more places, and the RIVEN Daylight colour scheme is included.
+- **Game boost** no longer risks asking for a password.
+- **Accessibility:** screen readers can name the icon buttons, and more controls work from the keyboard.
+- **Firefox is the browser; LibreWolf and Tor are gone (D-040):** Debian's Firefox ESR, shown as "Firefox", is the default browser everywhere (dock, links, KDE, `x-www-browser`), with RIVEN's policy (uBlock Origin always on, HTTPS-only, no telemetry or sponsored content, DuckDuckGo search, DRM for streaming); web apps run in per-app Firefox profiles. Tor Browser and the Privacy Center's Tor rows are removed. On an installed PC, Quick Update installs Firefox offline and removes LibreWolf and Tor (listed first), and the next sign-in moves the dock pin, the default-browser choice and LibreWolf's bookmarks, saved passwords and certificates to Firefox (`~/.librewolf` is left as it was).
+
 ## 1.0.0-public-beta1+repair12 (built 2026-12-18)
 
 Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1. The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12.

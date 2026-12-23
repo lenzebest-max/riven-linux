@@ -1,10 +1,10 @@
 # RIVEN 1.0 Public Beta 1 (Leviathan): release notes
 
-Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1.
+Release Candidate 1 is the last step before RIVEN 1.0: a friendlier Welcome, plainer settings, Bluetooth pairing, Desktop Studio with ready-made themes, and Firefox as the browser. The image contains 1,972 packages on Debian 13 with kernel 6.18.59-riven1.
 
-**Current image** · Public Beta 1 + Repair 12 · [Download ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso) · [Installation and checksum](../RELEASE.md)
+**Current image** · 1.0 Release Candidate 1 · [Download ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-rc1-x86_64.iso) · [Installation and checksum](../RELEASE.md)
 
-The release includes a full ISO. The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12. The notes below describe the original beta.
+The release includes a full ISO. Tested in virtual machines with UEFI and BIOS: this build starts, its desktop, lock screen and problem reports work, and a full installation on an empty disk passed, including going back to a snapshot. It has not been tried on a real PC yet, and installing it next to Windows was not tested for this build. The notes below describe the original beta.
 
 RIVEN is a free Linux desktop built on **Debian 13 "trixie"**, with its own desktop shell, apps and
 look, KDE's KWin underneath, and RIVEN's own build of the Linux 6.18 kernel. It aims to be

@@ -8,11 +8,11 @@ privacy-first, good for gaming and development, and easy to switch to from Windo
 
 ## Leviathan · RIVEN Linux 1.0 Public Beta 1
 
-[Website](https://lenzebest-max.github.io/riven-linux/) · [Download Repair 12 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso) · [Verify the ISO](RELEASE.md) · [Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12) · [**Beta tester handbook**](beta/HANDBOOK.md) · [Known issues](beta/KNOWN-ISSUES.md)
+[Website](https://lenzebest-max.github.io/riven-linux/) · [Download Release Candidate 1 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-rc1-x86_64.iso) · [Verify the ISO](RELEASE.md) · [Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-rc1) · [**Beta tester handbook**](beta/HANDBOOK.md) · [Known issues](beta/KNOWN-ISSUES.md)
 
 This repository includes RIVEN source, desktop shell, installer, kernel configuration, package definitions, image build scripts, tests and website. Upstream dependencies are fetched during builds. The repository is a development snapshot. It has not been verified as an exact match for the ISO.
 
-**Test build.** Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1. The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12. Try it in a VM or a live session first. Follow [the live USB instructions](RELEASE.md) for this release. Older guides refer to earlier builds and a separate USB zip.
+**Test build.** Release Candidate 1 is the last step before RIVEN 1.0: a friendlier Welcome, plainer settings, Bluetooth pairing, Desktop Studio with ready-made themes, and Firefox as the browser. The image contains 1,972 packages on Debian 13 with kernel 6.18.59-riven1. Tested in virtual machines with UEFI and BIOS: this build starts, its desktop, lock screen and problem reports work, and a full installation on an empty disk passed, including going back to a snapshot. It has not been tried on a real PC yet, and installing it next to Windows was not tested for this build. Try it in a VM or a live session first. Follow [the live USB instructions](RELEASE.md) for this release. Older guides refer to earlier builds and a separate USB zip.
 
 ## Build
 

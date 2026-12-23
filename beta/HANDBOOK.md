@@ -1,7 +1,7 @@
 # RIVEN Public Beta 1 · Beta tester handbook
 
 **Beta weekend: Saturday 19 and Sunday 20 December 2026.**
-Image: **Public Beta 1 · Repair 12** ([download](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12)).
+Image: **1.0 Release Candidate 1** ([download](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-rc1)).
 Questions: [RIVEN Discord](https://discord.gg/FTH93XWmbb).
 
 New to RIVEN? Read this page first, then follow the step-by-step [tester guide](BETA-TESTER-GUIDE.md).
@@ -41,7 +41,7 @@ VirtualBox.
 - [ ] I know my **BitLocker recovery key**, or know that BitLocker is off (guide, step 0).
 - [ ] I have a **spare USB stick** I can erase, and the downloaded ISO **passed its checksum** (guide, step 1).
 - [ ] I have a **network cable or phone tethering** ready, in case Wi-Fi doesn't work.
-- [ ] I've read the [known issues](KNOWN-ISSUES.md), especially "Repair 12 limitations".
+- [ ] I've read the [known issues](KNOWN-ISSUES.md), especially "Release Candidate 1 limitations".
 - [ ] To install: Fast Startup is off and drive C: has enough free space (guide, steps 2 and 7).
 
 > ⚠️ **Never choose "Use the whole disk" in the installer** unless you want everything on that disk erased, Windows
@@ -117,7 +117,7 @@ Check [ProtonDB](https://www.protondb.com).
 
 **Can I run Windows programs?** Often, through Wine (preinstalled). Some don't work.
 
-**What changed since Repair 9?** Repair 12 updates LibreWolf to 162.0.1 and includes newer Wi-Fi and media packages. The image contains 1,985 packages on Debian 13 with kernel 6.18.59-riven1.
+**What changed since the beta?** Release Candidate 1 is the last step before RIVEN 1.0: a friendlier Welcome, plainer settings, Bluetooth pairing, Desktop Studio with ready-made themes, and Firefox as the browser. The image contains 1,972 packages on Debian 13 with kernel 6.18.59-riven1.
 
 **Will there be updates during the weekend?** Debian security updates arrive through Update Center. RIVEN's own packages
 change with a new download; we'll announce a new image only once it has been tested.

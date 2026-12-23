@@ -1,13 +1,13 @@
-# RIVEN 1.0 Public Beta 1 (Leviathan): known issues
+# RIVEN 1.0 Release Candidate 1 (Leviathan): known issues
 
-Build date: 2026-12-18, for **Public Beta 1 · Repair 12** (the image on the
-[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12)). This list is deliberately honest. If you hit something that isn't here,
+Build date: 2026-12-23, for **1.0 Release Candidate 1** (the image on the
+[GitHub release](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-rc1)). This list is deliberately honest. If you hit something that isn't here,
 please [report it on GitHub](https://github.com/lenzebest-max/riven-linux/issues/new/choose) or in the
 [RIVEN Discord](https://discord.gg/FTH93XWmbb) (see [BETA-TESTER-GUIDE.md](BETA-TESTER-GUIDE.md), steps 6 and 10).
 
 ## How much has been tested
 
-- The ISO passed its SHA-256 check. VM boot, installation and physical hardware results are unconfirmed for Repair 12.
+- Tested in virtual machines with UEFI and BIOS: this build starts, its desktop, lock screen and problem reports work, and a full installation on an empty disk passed, including going back to a snapshot. It has not been tried on a real PC yet, and installing it next to Windows was not tested for this build.
 - **Real-PC testing has only just started.** So far RIVEN has been run from a USB stick on one real
   PC (AMD Ryzen, NVIDIA RTX 5060 Ti, Realtek Wi-Fi, ultrawide monitor). Problems found there were
   fixed, but **those fixes have not yet been proven on real hardware**. Public Beta 1 is how we find out.
@@ -16,11 +16,11 @@ please [report it on GitHub](https://github.com/lenzebest-max/riven-linux/issues
   which were fixed for Repair 6 and later; those fixes are proven in a copy of that install running in a
   virtual machine, **not yet on the PC itself**.
 
-## Repair 12 limitations
+## Release Candidate 1 limitations
 
 | Issue | What to do |
 |---|---|
-| **Saving a report fails on a read-only stick.** A stick written with balenaEtcher or Rufus's "DD image" mode can't be written to, so **Save report to USB stick** says "The USB stick is read-only". | Write the stick with Rufus in **ISO Image mode** (guide, step 1), or follow the workaround in guide step 6. |
+| **Saving a report fails on a read-only stick.** A stick written with balenaEtcher or Rufus's "DD image" mode can't be written to, so **Save report to USB stick** can only keep the report until you shut down. | Write the stick with Rufus in **ISO Image mode** (guide, step 1), or follow the workaround in guide step 6. |
 | **The Windows helper `Get ready for RIVEN (Windows).cmd` isn't in the ISO.** | Do its three checks by hand (guide, step 2). |
 | **Installed systems: RIVEN Move could fill the disk** (found on the first real install, fixed in Repair 6 and later): Move now checks space first, stops before the disk is full, can link big Windows folders instead of copying them, and RIVEN warns when space runs low. | Give RIVEN at least 40 GB (80 GB is comfortable), and prefer **link** over copy for big folders. |
 

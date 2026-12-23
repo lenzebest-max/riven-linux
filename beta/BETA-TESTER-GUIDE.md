@@ -45,12 +45,12 @@ your answers to the feedback form. Problems are what we're looking for, so pleas
 > [docs/TESTING-VIRTUALBOX.md](../docs/TESTING-VIRTUALBOX.md). Nothing on your PC changes. Real-PC
 > tests (Wi-Fi, graphics, sound, sleep) are the most valuable, though.
 
-[Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-public-beta1-repair12)
+[Release notes](https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-rc1)
 
-1. [Download the Repair 12 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-public-beta1+repair12-x86_64.iso).
-2. In its folder, open Command Prompt and run `certutil -hashfile riven-1.0.0-public-beta1+repair12-x86_64.iso SHA256`.
-3. The ISO must be **3,819,173,888 bytes** and the code `certutil` prints must be
-   `6d4c169271a357f548b055a473e1cd8782c012856286afe702badc1a1926e7a8`. If it differs, download the ISO again.
+1. [Download the Release Candidate 1 ISO](https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-rc1-x86_64.iso).
+2. In its folder, open Command Prompt and run `certutil -hashfile riven-1.0.0-rc1-x86_64.iso SHA256`.
+3. The ISO must be **3,807,645,696 bytes** and the code `certutil` prints must be
+   `28f6f6b97824c653bafc5e0d0221e7ff4742ce2bbbc431f7f5a6516491abc2d2`. If it differs, download the ISO again.
    Full instructions for Linux and macOS: [RELEASE.md](../RELEASE.md).
 
 **Write the stick with Rufus** (<https://rufus.ie>, the portable version needs no install):
@@ -80,7 +80,7 @@ the stick doesn't need any of this.
 4. **Moving browser passwords?** Chrome and Edge can export them: Settings → Passwords → Export. Keep that file private
    and delete it after RIVEN Move has imported it.
 
-Nothing is deleted and nothing is sent anywhere. The Repair 12 ISO does not include the Windows helper.
+Nothing is deleted and nothing is sent anywhere. The Release Candidate 1 ISO does not include the Windows helper.
 
 ## 3. Turn off Secure Boot (most PCs)
 
@@ -154,7 +154,7 @@ welcome (`Win`+`Shift`+`S`, then save onto the stick).
 - [ ] Microphone and webcam work (try the **Camera** app).
 
 **Everyday use**
-- [ ] The browser (LibreWolf) opens web pages.
+- [ ] The browser (Firefox) opens web pages.
 - [ ] `Win` opens search; typing an app name finds it. `Win`+`V`, `Win`+`.`, `Win`+`Shift`+`S` work.
 - [ ] File Explorer opens; your Windows drive is visible (read-only in the live session).
 - [ ] The Store opens and lists apps (needs internet). Installing a small app works.
