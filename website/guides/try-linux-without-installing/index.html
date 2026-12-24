@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>How to try Linux without installing it | RIVEN Linux</title>
+<meta name="description" content="Run Linux from a USB stick and leave Windows as it is. What you need, how to write the stick with Rufus, and how to start your PC from it.">
+<meta name="theme-color" content="#09090F">
+<link rel="canonical" href="https://lenzebest-max.github.io/riven-linux/guides/try-linux-without-installing/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="RIVEN Linux">
+<meta property="og:title" content="How to try Linux without installing it">
+<meta property="og:description" content="Run Linux from a USB stick and leave Windows as it is. What you need, how to write the stick with Rufus, and how to start your PC from it.">
+<meta property="og:url" content="https://lenzebest-max.github.io/riven-linux/guides/try-linux-without-installing/">
+<meta property="og:image" content="https://lenzebest-max.github.io/riven-linux/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"How to try Linux without installing it","description":"Run Linux from a USB stick and leave Windows as it is. What you need, how to write the stick with Rufus, and how to start your PC from it.","datePublished":"2026-12-24","dateModified":"2026-12-24","author":{"@type":"Organization","@id":"https://lenzebest-max.github.io/riven-linux/#org","name":"RIVEN Linux","url":"https://lenzebest-max.github.io/riven-linux/","logo":"https://lenzebest-max.github.io/riven-linux/riven-mark.svg"},"publisher":{"@type":"Organization","@id":"https://lenzebest-max.github.io/riven-linux/#org","name":"RIVEN Linux","url":"https://lenzebest-max.github.io/riven-linux/","logo":"https://lenzebest-max.github.io/riven-linux/riven-mark.svg"},"image":"https://lenzebest-max.github.io/riven-linux/og.jpg","mainEntityOfPage":"https://lenzebest-max.github.io/riven-linux/guides/try-linux-without-installing/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"RIVEN Linux","item":"https://lenzebest-max.github.io/riven-linux/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://lenzebest-max.github.io/riven-linux/guides/"},{"@type":"ListItem","position":3,"name":"How to try Linux without installing it","item":"https://lenzebest-max.github.io/riven-linux/guides/try-linux-without-installing/"}]}</script>
+<link rel="icon" href="../../riven-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top solid">
+  <a class="brand" href="../../" aria-label="RIVEN Linux, home"><img src="../../riven-mark.svg" width="34" height="34" alt=""><svg viewBox="0 0 120 24" width="80" height="16" aria-hidden="true"><g fill="currentColor"><path d="M0 0H13L18 5V10.500L14.500 14L19 24H13.500L9.500 15H5V24H0ZM5 5V10H11.500L13 9V6.500L11.500 5Z" fill-rule="evenodd"/><path d="M28 0h5v24h-5zM42 0h5.600L53 17.500 58.400 0H64L56 24h-6zM73 0h18v5H78v4.500h10v5H78V19h13v5H73zM100 24V0h5.500L115 14.500V0h5v24h-5.500L105 9.500V24z"/></g></svg></a>
+  <nav aria-label="Main"><a href="../../#windows">From Windows</a><a href="../../#gaming">Gaming</a><a href="../../#faq">Questions</a><a href="../../guides/">Guides</a></nav>
+  <a class="btn small" href="../../#download">Download</a>
+</header>
+<main id="main" class="guide-page wrap">
+<article>
+<h1>Try Linux without installing it</h1>
+<p class="fine">Updated <time datetime="2026-12-24">24 December 2026</time></p>
+<p class="lead">You can start a complete Linux desktop from a USB stick. Windows and your files stay where they are. Take the stick out, start the PC again, and Windows is back.</p>
+<p>These steps use RIVEN Linux. Most other desktop Linux systems work in a similar way.</p>
+<h2>What you need</h2><ul><li>A 64-bit Intel or AMD PC that starts in UEFI mode, as most from the last ten years do.</li><li>A USB stick of 8 to 32 GB that you can empty.</li><li>8 GB of memory is recommended, because the USB version keeps everything in memory.</li></ul>
+<h2>Step by step</h2><ol><li><strong>Download the system.</strong> RIVEN is one file of 3.81 GB. Get it from the <a href="../../#download">download section</a>, and use the checker there to see if the file arrived complete.</li><li><strong>Write it to the stick.</strong> Open the free Windows tool <a href="https://rufus.ie/">Rufus</a>, choose the stick and the file, then GPT and UEFI. Choose “ISO Image mode”. This erases the stick.</li><li><strong>Save your BitLocker recovery key.</strong> Windows may ask for it once after the next step. You find it at <a href="https://aka.ms/myrecoverykey">aka.ms/myrecoverykey</a>.</li><li><strong>Turn off Secure Boot.</strong> RIVEN needs this for now. Some other Linux systems start with it on. In Windows, open Settings, System, Recovery, and choose “Restart now” next to Advanced startup. Then choose Troubleshoot, Advanced options, UEFI Firmware Settings.</li><li><strong>Start from the stick.</strong> Go to Advanced startup again, choose “Use a device” and pick the stick.</li></ol>
+<h2>What to check first</h2><p>Look at the Wi-Fi, the sound, the screen and the touchpad. Open a few apps. If something does not work from the stick, find out why before you install anything.</p>
+<h2>What is lost when you shut down?</h2><p>Everything you did in the USB version: files, settings and apps. That is what makes it safe to try things. Save anything you want to keep to another drive.</p>
+<h2>Does it change my PC?</h2><p>Running it does not. Your disk only changes if you start the installer. The one setting you changed is Secure Boot, and you can switch it back on afterwards.</p>
+</article>
+<aside><h2>More guides</h2><ul><li><a href="../install-linux-next-to-windows/">How to install Linux next to Windows</a></li><li><a href="../windows-apps-and-games-on-linux/">Do Windows apps and games run on Linux?</a></li><li><a href="../windows-10-support-ended/">Windows 10 support has ended: what to do with your PC</a></li></ul><p class="actions"><a class="btn" href="../../#download">Download RIVEN</a></p></aside>
+</main>
+<footer class="wrap"><p>RIVEN is an independent project based on Debian. It is not made or endorsed by Debian, Microsoft, Valve or NVIDIA, and their names belong to them. This site has no cookies and no trackers.</p></footer>
+</body>
+</html>

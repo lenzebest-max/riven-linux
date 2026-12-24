@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>How to install Linux next to Windows | RIVEN Linux</title>
+<meta name="description" content="Prepare a Windows PC for dual boot: back up, free some space, and turn off Fast Startup and device encryption. With the mistakes to avoid.">
+<meta name="theme-color" content="#09090F">
+<link rel="canonical" href="https://lenzebest-max.github.io/riven-linux/guides/install-linux-next-to-windows/">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="RIVEN Linux">
+<meta property="og:title" content="How to install Linux next to Windows">
+<meta property="og:description" content="Prepare a Windows PC for dual boot: back up, free some space, and turn off Fast Startup and device encryption. With the mistakes to avoid.">
+<meta property="og:url" content="https://lenzebest-max.github.io/riven-linux/guides/install-linux-next-to-windows/">
+<meta property="og:image" content="https://lenzebest-max.github.io/riven-linux/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"How to install Linux next to Windows","description":"Prepare a Windows PC for dual boot: back up, free some space, and turn off Fast Startup and device encryption. With the mistakes to avoid.","datePublished":"2026-12-24","dateModified":"2026-12-24","author":{"@type":"Organization","@id":"https://lenzebest-max.github.io/riven-linux/#org","name":"RIVEN Linux","url":"https://lenzebest-max.github.io/riven-linux/","logo":"https://lenzebest-max.github.io/riven-linux/riven-mark.svg"},"publisher":{"@type":"Organization","@id":"https://lenzebest-max.github.io/riven-linux/#org","name":"RIVEN Linux","url":"https://lenzebest-max.github.io/riven-linux/","logo":"https://lenzebest-max.github.io/riven-linux/riven-mark.svg"},"image":"https://lenzebest-max.github.io/riven-linux/og.jpg","mainEntityOfPage":"https://lenzebest-max.github.io/riven-linux/guides/install-linux-next-to-windows/"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"RIVEN Linux","item":"https://lenzebest-max.github.io/riven-linux/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://lenzebest-max.github.io/riven-linux/guides/"},{"@type":"ListItem","position":3,"name":"How to install Linux next to Windows","item":"https://lenzebest-max.github.io/riven-linux/guides/install-linux-next-to-windows/"}]}</script>
+<link rel="icon" href="../../riven-mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top solid">
+  <a class="brand" href="../../" aria-label="RIVEN Linux, home"><img src="../../riven-mark.svg" width="34" height="34" alt=""><svg viewBox="0 0 120 24" width="80" height="16" aria-hidden="true"><g fill="currentColor"><path d="M0 0H13L18 5V10.500L14.500 14L19 24H13.500L9.500 15H5V24H0ZM5 5V10H11.500L13 9V6.500L11.500 5Z" fill-rule="evenodd"/><path d="M28 0h5v24h-5zM42 0h5.600L53 17.500 58.400 0H64L56 24h-6zM73 0h18v5H78v4.500h10v5H78V19h13v5H73zM100 24V0h5.500L115 14.500V0h5v24h-5.500L105 9.500V24z"/></g></svg></a>
+  <nav aria-label="Main"><a href="../../#windows">From Windows</a><a href="../../#gaming">Gaming</a><a href="../../#faq">Questions</a><a href="../../guides/">Guides</a></nav>
+  <a class="btn small" href="../../#download">Download</a>
+</header>
+<main id="main" class="guide-page wrap">
+<article>
+<h1>Install Linux next to Windows</h1>
+<p class="fine">Updated <time datetime="2026-12-24">24 December 2026</time></p>
+<p class="lead">Linux and Windows can share one PC. Each time it starts, you choose which one you want. The preparation in Windows matters most, and this guide covers it.</p>
+<p class="straight">Any change to a disk can go wrong. Make a backup first, on a drive that you unplug afterwards.</p>
+<h2>1. Try it from a USB stick</h2><p>Check that Wi-Fi, sound and graphics work before you install. See <a href="../try-linux-without-installing/">how to try Linux without installing it</a>.</p>
+<h2>2. Make room</h2><p>RIVEN needs at least 40 GB, and 80 GB is comfortable. Windows needs free space of its own too. If the drive is nearly full, move files away first.</p>
+<h2>3. Turn off Fast Startup</h2><p>With Fast Startup, Windows does not shut down fully, and other systems cannot safely change its drive. Open Command Prompt as administrator and run:</p><p><code>powercfg /h off</code></p><p>Windows then starts a few seconds slower. This also turns off hibernation. To undo it, run <code>powercfg /h on</code>.</p>
+<h2>4. Check device encryption</h2><p>Many Windows 11 laptops encrypt the drive without saying much about it. Save your <a href="https://aka.ms/myrecoverykey">BitLocker recovery key</a> first. RIVEN’s installer cannot make room on an encrypted Windows drive, so turn encryption off in Settings, Privacy &amp; security, Device encryption, and wait until it has finished. Your Windows drive is then no longer encrypted, which matters if the laptop is ever stolen.</p>
+<h2>5. Choose the right option</h2><p>In the installer, choose “Next to Windows”. <strong>“Use the whole disk” deletes Windows and all its files.</strong> Read the summary before you confirm.</p>
+<h2>How far RIVEN is with this</h2><p>RIVEN is a test version. It has been installed next to Windows on one real PC so far, and that was not repeated with the 1.0 Release Candidate 1 build. There is also no written guide for removing it yet. For a PC you depend on, wait, or use a Linux system with a longer history.</p>
+</article>
+<aside><h2>More guides</h2><ul><li><a href="../try-linux-without-installing/">How to try Linux without installing it</a></li><li><a href="../windows-apps-and-games-on-linux/">Do Windows apps and games run on Linux?</a></li><li><a href="../windows-10-support-ended/">Windows 10 support has ended: what to do with your PC</a></li></ul><p class="actions"><a class="btn" href="../../#download">Download RIVEN</a></p></aside>
+</main>
+<footer class="wrap"><p>RIVEN is an independent project based on Debian. It is not made or endorsed by Debian, Microsoft, Valve or NVIDIA, and their names belong to them. This site has no cookies and no trackers.</p></footer>
+</body>
+</html>

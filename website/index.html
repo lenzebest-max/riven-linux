@@ -22,6 +22,10 @@
 <link rel="preload" href="fonts/SpaceGrotesk-Medium.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Inter-var.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<!-- seo:data -->
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://lenzebest-max.github.io/riven-linux/#org","name":"RIVEN Linux","url":"https://lenzebest-max.github.io/riven-linux/","logo":"https://lenzebest-max.github.io/riven-linux/riven-mark.svg"},{"@type":"WebSite","name":"RIVEN Linux","alternateName":"RIVEN","url":"https://lenzebest-max.github.io/riven-linux/","publisher":{"@id":"https://lenzebest-max.github.io/riven-linux/#org"}},{"@type":"SoftwareApplication","name":"RIVEN Linux","applicationCategory":"OperatingSystem","operatingSystem":"RIVEN Linux (Debian 13)","softwareVersion":"1.0.0-rc1","datePublished":"2026-12-23","fileSize":"3.81 GB","downloadUrl":"https://riven-iso.wisp-server-workers.workers.dev/riven-1.0.0-rc1-x86_64.iso","releaseNotes":"https://github.com/lenzebest-max/riven-linux/releases/tag/v1.0.0-rc1","isAccessibleForFree":true,"offers":{"@type":"Offer","price":0,"priceCurrency":"USD"},"screenshot":"https://lenzebest-max.github.io/riven-linux/img/desktop-moonwake.webp","publisher":{"@id":"https://lenzebest-max.github.io/riven-linux/#org"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Will I lose my files?","acceptedAnswer":{"@type":"Answer","text":"Not by trying it. Running RIVEN from a USB stick leaves the PC’s disk alone. Installing does change the disk, so make a backup first and choose “Next to Windows” to keep Windows and its files."}},{"@type":"Question","name":"Do I have to know Linux or use a terminal?","acceptedAnswer":{"@type":"Answer","text":"Everyday things such as files, Wi-Fi, apps, updates and settings all have normal windows and buttons. The terminal is there if you like it."}},{"@type":"Question","name":"Do my Windows programs run?","acceptedAnswer":{"@type":"Answer","text":"Many do, through Wine, and some don’t. Lots of well-known apps, including Discord, Spotify, Steam and VS Code, have a Linux version in the Store. If there is one program you can’t do without, look it up before you switch."}},{"@type":"Question","name":"Can I go back to Windows?","acceptedAnswer":{"@type":"Answer","text":"If you only used the stick, shut down, take it out and start the PC. If you installed RIVEN next to Windows, choose Windows in the start menu. Removing RIVEN from the disk takes a few careful steps. There is no written guide yet, so ask on Discord first."}},{"@type":"Question","name":"Is it ready for my main computer?","acceptedAnswer":{"@type":"Answer","text":"Not yet. This is a test version with little time on real PCs. Try it from a stick, or on a computer that holds nothing you’d miss."}},{"@type":"Question","name":"Will my printer work?","acceptedAnswer":{"@type":"Answer","text":"Drivers for many printers and scanners are included, but they have not been tried with real devices yet. If yours works, or doesn’t, please tell us."}},{"@type":"Question","name":"Why is it free?","acceptedAnswer":{"@type":"Answer","text":"RIVEN is built from open-source software such as Debian, KDE and the Linux kernel, and its own source is public too. There is no paid version."}}]}</script>
+<!-- /seo:data -->
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -37,6 +41,7 @@
     <a href="#yours">Themes</a>
     <a href="#try">Try it safely</a>
     <a href="#faq">Questions</a>
+    <a href="guides/">Guides</a>
   </nav>
   <a class="btn small" href="#download">Download</a>
 </header>
@@ -293,6 +298,18 @@ dock {
     <details><summary>Will my printer work?</summary><p>Drivers for many printers and scanners are included, but they have not been tried with real devices yet. If yours works, or doesn’t, please tell us.</p></details>
     <details><summary>Why is it free?</summary><p>RIVEN is built from open-source software such as Debian, KDE and the Linux kernel, and its own source is public too. There is no paid version.</p></details>
   </div>
+</section>
+
+<section class="guides wrap" id="guides" aria-labelledby="guides-h">
+  <h2 id="guides-h">Guides for people coming from Windows</h2>
+  <ul>
+<!-- seo:guides -->
+<li><a href="guides/try-linux-without-installing/">How to try Linux without installing it</a></li>
+<li><a href="guides/install-linux-next-to-windows/">How to install Linux next to Windows</a></li>
+<li><a href="guides/windows-apps-and-games-on-linux/">Do Windows apps and games run on Linux?</a></li>
+<li><a href="guides/windows-10-support-ended/">Windows 10 support has ended: what to do with your PC</a></li>
+<!-- /seo:guides -->
+  </ul>
 </section>
 
 <section class="join" aria-labelledby="join-h">
